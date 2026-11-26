@@ -31,6 +31,7 @@ Orchard im Fork verbessern und lokal nutzen (kein aktives Upstreaming, Entscheid
 - **Vor neuer Arbeit:** `git fetch origin`, offene Fork-PRs und diese Roadmap auf `main` prüfen. Nach der Arbeit sofort pushen und die Roadmap auf `main` nachführen (nicht nur im Session-Branch).
 - Linux/Cloud: `npm ci --force --ignore-scripts` (wegen `"os": ["darwin"]` und dem Swift-Postinstall), danach laufen `npm run lint` und `npm test`. Der Test «SIGKILL reaches grandchildren» schlägt dort fehl (Prozessgruppen in der Sandbox), auch auf `main`. Swift-Code ohne Build am Mac nicht schreiben.
 - Nach jedem erledigten Schritt hier den Status nachführen (✅ + Datum).
+- **Beide Forks gemeinsam weiterentwickeln (Entscheid 27.11.2026):** Jede neue Funktion oder Luecke in einem Fork auch fuer den anderen ansehen und dort in der ROADMAP eintragen (Orchard-Tool und icloud-mcp-Gegenstueck mit gleicher Bedeutung).
 
 ## Lücken (gefunden im Alltag, 11.–27.11.2026)
 
