@@ -175,3 +175,34 @@ describe("mail.create_draft attachments and save-only", () => {
     assert.doesNotMatch(draft, /\bsend\b/);
   });
 });
+
+describe("mail.search partial results (#16)", () => {
+  it("stops starting new mailboxes before the TypeScript budget runs out", async () => {
+    const body = swiftFunctionBody("search");
+    assert.match(body, /\(current date\) - startTime\) > \\\(searchScanBudgetSeconds\)/);
+    assert.match(body, /"partial": true/);
+    assert.match(body, /"unsearchedMailboxes"/);
+    const source = readRepoFile("swift/Sources/AppleBridge/Mail.swift");
+    const budget = Number(/static let searchScanBudgetSeconds = (\d+)/.exec(source)?.[1]);
+    const { OPERATION_PROFILES } = await import("../src/safety.js");
+    assert.ok(budget * 1000 <= OPERATION_PROFILES.mailScan.timeoutMs / 2);
+  });
+
+  it("adds a way forward to search timeouts only", async () => {
+    const { withMailSearchTimeoutHint, MAIL_SEARCH_TIMEOUT_HINT } = await import(
+      "../src/tools/mail.js"
+    );
+    await assert.rejects(
+      withMailSearchTimeoutHint(async () => {
+        throw new Error("apple-bridge timed out after 30000ms");
+      }),
+      (err: Error) => err.message.endsWith(MAIL_SEARCH_TIMEOUT_HINT)
+    );
+    await assert.rejects(
+      withMailSearchTimeoutHint(async () => {
+        throw new Error("Mail is not running");
+      }),
+      { message: "Mail is not running" }
+    );
+  });
+});

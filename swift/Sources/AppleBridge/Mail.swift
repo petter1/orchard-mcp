@@ -163,8 +163,13 @@ enum MailBridge {
                 set totalCount to 0
                 set skipped to 0
                 set collected to 0
+                set startTime to current date
+                set unsearched to {}
                 repeat with acct in acctList
                     repeat with mbox in every mailbox of acct
+                        if ((current date) - startTime) > \(searchScanBudgetSeconds) then
+                            set end of unsearched to (name of acct) & "|||" & (name of mbox)
+                        else
                         try
                             set mboxMsgs to (every message of mbox \(whereClause))
                             set mboxCount to count of mboxMsgs
@@ -186,9 +191,10 @@ enum MailBridge {
                                 end if
                             end repeat
                         end try
+                        end if
                     end repeat
                 end repeat
-                return my joinList(resultList, "^^^") & "###TOTAL:::" & (totalCount as string)
+                return my joinList(resultList, "^^^") & "###TOTAL:::" & (totalCount as string) & "###UNSEARCHED:::" & my joinList(unsearched, "^^^")
             end tell
 
             on joinList(theList, delim)
@@ -281,16 +287,36 @@ enum MailBridge {
             """
         }
 
-        guard let raw = runAppleScript(script) else { return }
+        guard let raw = runAppleScript(script, timeoutHint: searchTimeoutHint) else { return }
 
-        // Split off total count metadata
-        let totalParts = raw.components(separatedBy: "###TOTAL:::")
+        // Split off metadata: ...###TOTAL:::n[###UNSEARCHED:::acct|||mbox^^^...]
+        let unsearchedParts = raw.components(separatedBy: "###UNSEARCHED:::")
+        let totalParts = unsearchedParts[0].components(separatedBy: "###TOTAL:::")
         let messagesRaw = totalParts[0]
         let total = totalParts.count > 1 ? Int(totalParts[1].trimmingCharacters(in: .whitespaces)) ?? 0 : 0
+        let unsearched = unsearchedParts.count > 1 ? parseMailboxRefs(unsearchedParts[1]) : []
 
         let messages = parseMessageList(messagesRaw)
 
-        if let offset = offset {
+        if !unsearched.isEmpty {
+            // Time budget ran out between mailboxes: return what was found
+            // instead of letting the caller's timeout discard everything.
+            let shown = Array(unsearched.prefix(50))
+            let envelope: [String: Any] = [
+                "messages": messages,
+                "total": total,
+                "offset": effectiveOffset,
+                "limit": limit,
+                "hasMore": true,
+                "partial": true,
+                "unsearchedMailboxCount": unsearched.count,
+                "unsearchedMailboxes": shown,
+                "hint": "Search stopped after \(searchScanBudgetSeconds)s; total counts only searched mailboxes. " +
+                    "Search the listed mailboxes one by one (account + mailbox), use searchIn subject, " +
+                    "or list a mailbox with mail.list_messages and a since/before date window."
+            ]
+            JSONOutput.success(envelope)
+        } else if let offset = offset {
             // offset was explicitly provided — return pagination envelope
             let envelope: [String: Any] = [
                 "messages": messages,
@@ -1022,12 +1048,21 @@ enum MailBridge {
     /// other concurrent apple-bridge instances.
     private static let mailAppleScriptTimeout: TimeInterval = 90
 
-    private static func runAppleScript(_ script: String) -> String? {
+    /// Seconds a mailbox='all' search may spend before it stops starting new
+    /// mailboxes and returns partial results. Stays well below the 30 s
+    /// mail.scan budget of the TypeScript layer, which would discard everything.
+    static let searchScanBudgetSeconds = 15
+
+    private static let searchTimeoutHint =
+        "Narrow the search (specific account and mailbox, or searchIn subject), " +
+        "or list the mailbox with mail.list_messages and a since/before date window."
+
+    private static func runAppleScript(_ script: String, timeoutHint: String = "Narrow the search scope (specific --account or --mailbox) or use --search-in subject.") -> String? {
         return OsascriptRunner.run(
             script: script,
             timeout: mailAppleScriptTimeout,
             appName: "Mail",
-            timeoutHint: "Narrow the search scope (specific --account or --mailbox) or use --search-in subject."
+            timeoutHint: timeoutHint
         )
     }
 
@@ -1042,6 +1077,15 @@ enum MailBridge {
     }
 
     // MARK: - Parsers
+
+    /// Parse "account|||mailbox^^^..." into locator dictionaries.
+    private static func parseMailboxRefs(_ raw: String) -> [[String: String]] {
+        return raw.components(separatedBy: "^^^").compactMap { item in
+            let parts = item.components(separatedBy: "|||")
+            guard parts.count == 2, !parts[0].isEmpty else { return nil }
+            return ["account": parts[0], "mailbox": parts[1]]
+        }
+    }
 
     private static func parseAccountList(_ raw: String) -> [[String: Any]] {
         guard !raw.isEmpty else { return [] }

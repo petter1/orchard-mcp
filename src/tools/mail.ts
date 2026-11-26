@@ -44,6 +44,22 @@ async function setMailStatus(
   };
 }
 
+export const MAIL_SEARCH_TIMEOUT_HINT =
+  "Narrow the search: pass account and mailbox from mail.list_accounts, use searchIn 'subject', " +
+  "or list the mailbox with mail.list_messages and a since/before date window.";
+
+/** Add a way forward to timeouts of mail.search; other errors pass unchanged. */
+export async function withMailSearchTimeoutHint<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    if (err instanceof Error && /timed out|safety budget/.test(err.message)) {
+      throw new Error(`${err.message}. ${MAIL_SEARCH_TIMEOUT_HINT}`, { cause: err });
+    }
+    throw err;
+  }
+}
+
 export function registerMailTools(server: McpServer): void {
   server.tool(
     "mail.list_accounts",
@@ -91,7 +107,9 @@ export function registerMailTools(server: McpServer): void {
     "Search email messages by subject, sender, body, or all fields (default: all). Returns headers only (no body). " +
       "SCOPE RULE: body or all-fields search across mailbox='all' AND no specific account is REFUSED — it can lock " +
       "Mail.app for minutes. Narrow the scope: pick a specific account, a specific mailbox, or set searchIn to " +
-      "'subject' or 'sender' before using mailbox='all'.",
+      "'subject' or 'sender' before using mailbox='all'. " +
+      "A mailbox='all' search stops starting new mailboxes after about 15 s and then returns partial: true, " +
+      "the matches found so far, and unsearchedMailboxes (account + mailbox) to search one by one.",
     {
       query: z
         .string()
@@ -141,7 +159,9 @@ export function registerMailTools(server: McpServer): void {
       if (offset !== undefined) {
         args.push("--offset", String(offset));
       }
-      const data = await safeBridgeData(args, OPERATION_PROFILES.mailScan);
+      const data = await withMailSearchTimeoutHint(() =>
+        safeBridgeData(args, OPERATION_PROFILES.mailScan)
+      );
       return {
         content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
       };
