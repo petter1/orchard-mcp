@@ -24,6 +24,9 @@ export function requireMailLocator(toolName: string, locator: MailLocator): void
 /** Upper bound for message IDs in one batch call (moves, status updates). */
 export const MAIL_BATCH_MAX_IDS = 25;
 
+/** Most files mail.create_draft attaches; mirrors MailBridge.draftAttachmentMaxCount. */
+export const MAIL_DRAFT_MAX_ATTACHMENTS = 10;
+
 /**
  * Validate a mailbox path for mail.create_mailbox. Nested mailboxes use "/".
  * Returns the trimmed path or throws with a reason the caller can act on.

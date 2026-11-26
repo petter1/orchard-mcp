@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   appendMailLocatorArgs,
   MAIL_BATCH_MAX_IDS,
+  MAIL_DRAFT_MAX_ATTACHMENTS,
   normalizeMailboxPath,
   requireMailLocator,
 } from "../mailSafety.js";
@@ -232,7 +233,7 @@ export function registerMailTools(server: McpServer): void {
 
   server.tool(
     "mail.create_draft",
-    "Create a draft email in Mail.app. Opens a compose window for user review before sending. Requires Mail.app to be running.",
+    `Create a draft email in Mail.app and save it to the Drafts mailbox. Never sends. By default the compose window stays open for review; set openWindow to false to only save the draft. Optional file attachments (paths under the home directory, at most ${MAIL_DRAFT_MAX_ATTACHMENTS} files and 25 MB together). Returns the draft's messageId (with draftAccount/draftMailbox for mail.read_message) once Mail lists it in Drafts, otherwise messageId null. Requires Mail.app to be running.`,
     {
       to: z
         .string()
@@ -253,8 +254,21 @@ export function registerMailTools(server: McpServer): void {
         .describe(
           "Sender email address (from mail.list_accounts). Uses default account if omitted."
         ),
+      attachments: z
+        .array(z.string().min(1))
+        .max(MAIL_DRAFT_MAX_ATTACHMENTS)
+        .optional()
+        .describe(
+          "Files to attach: absolute, ~/ or home-relative paths of regular files under the home directory"
+        ),
+      openWindow: z
+        .boolean()
+        .optional()
+        .describe(
+          "Keep the compose window open for review (default: true). false saves the draft without a window."
+        ),
     },
-    async ({ to, subject, body, cc, bcc, account }) => {
+    async ({ to, subject, body, cc, bcc, account, attachments, openWindow }) => {
       const args = [
         "mail-create-draft",
         "--to",
@@ -272,6 +286,12 @@ export function registerMailTools(server: McpServer): void {
       }
       if (account) {
         args.push("--account", account);
+      }
+      for (const file of attachments ?? []) {
+        args.push("--attachment", file);
+      }
+      if (openWindow !== undefined) {
+        args.push("--open-window", String(openWindow));
       }
       const data = await safeBridgeData(args, OPERATION_PROFILES.mailWrite);
       return {

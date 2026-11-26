@@ -4,9 +4,11 @@ import { readFileSync } from "node:fs";
 import {
   appendMailLocatorArgs,
   MAIL_BATCH_MAX_IDS,
+  MAIL_DRAFT_MAX_ATTACHMENTS,
   normalizeMailboxPath,
   requireMailLocator,
 } from "../src/mailSafety.js";
+import { createOrchardServer } from "../src/server.js";
 
 const repoRoot = new URL("../", import.meta.url);
 
@@ -130,5 +132,46 @@ describe("mail.list_messages bridge contract", () => {
     assert.doesNotMatch(body, /every mailbox|every account/);
     const cmd = readRepoFile("swift/Sources/AppleBridge/AppleBridge.swift");
     assert.match(cmd, /limit: max\(1, min\(limit, 200\)\)/);
+  });
+});
+
+describe("mail.create_draft attachments and save-only", () => {
+  const tool = (createOrchardServer({ platform: "darwin" }) as any)._registeredTools
+    .mail_create_draft;
+  const base = { to: "a@example.invalid", subject: "s", body: "b" };
+
+  it("accepts attachment paths and openWindow", () => {
+    const parsed = tool.inputSchema.safeParse({
+      ...base,
+      attachments: ["~/Documents/receipt.pdf"],
+      openWindow: false,
+    });
+    assert.equal(parsed.success, true);
+  });
+
+  it(`rejects more than ${MAIL_DRAFT_MAX_ATTACHMENTS} attachments and empty paths`, () => {
+    const tooMany = Array.from({ length: MAIL_DRAFT_MAX_ATTACHMENTS + 1 }, (_, i) => `~/f${i}`);
+    assert.equal(tool.inputSchema.safeParse({ ...base, attachments: tooMany }).success, false);
+    assert.equal(tool.inputSchema.safeParse({ ...base, attachments: [""] }).success, false);
+  });
+
+  it("keeps the attachment limit in sync with the Swift bridge", () => {
+    const source = readRepoFile("swift/Sources/AppleBridge/Mail.swift");
+    assert.match(
+      source,
+      new RegExp(`static let draftAttachmentMaxCount = ${MAIL_DRAFT_MAX_ATTACHMENTS}\\b`)
+    );
+  });
+
+  it("validates attachments as existing files under home and never sends", () => {
+    const resolve = swiftFunctionBody("resolveDraftAttachments");
+    assert.match(resolve, /FilesBridge\.validatePath\(path, mustExist: true\)/);
+    assert.match(resolve, /isDir\.boolValue/);
+    assert.match(resolve, /draftAttachmentMaxBytes/);
+
+    const draft = swiftFunctionBody("createDraft");
+    assert.match(draft, /resolveDraftAttachments\(attachments\)/);
+    assert.match(draft, /save newMsg/);
+    assert.doesNotMatch(draft, /\bsend\b/);
   });
 });

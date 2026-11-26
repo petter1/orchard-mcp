@@ -50,7 +50,7 @@ Orchard im Fork verbessern und lokal nutzen (kein aktives Upstreaming, Entscheid
 | 11 | **Bug:** `calendar_list_events` liefert bei Tagesfenstern falsche Tage (Abfrage für den 18.11. lieferte Einträge vom 17.11.) | Zeitzonen-/Bereichslogik prüfen, Test mit Tagesfenster in `Europe/Zurich` | 3 · ✅ 20.11. Branch `fix/local-time-dates`. Ursache: `ISO8601DateFormatter` rechnet in GMT, Ganztagestermin vom 18.11. kam als `…17T23:00:00Z`. Swift-Regressionstest. |
 | 12 | Grosse Antworten (Kalender 3 Wochen ≈ 120 KB) sprengen den Kontext | Kompaktes Ausgabeformat / Feldauswahl | 3 · ✅ 20.11. Branch `feat/calendar-compact-output` (`detail: "compact"`) |
 | 13 | Jeder Neu-Build signiert `AppleBridge.app` ad hoc neu. macOS fragt dann Kalender/Kontakte erneut ab. Der Doctor wartet bei `notDetermined` ohne Zeitlimit auf den Dialog (gesehen 20.11.: hängt > 2 min, MCP-Aufruf läuft nach 20 s in den Timeout). | Doctor soll nur Status melden und nicht selbst nachfragen (oder mit Zeitlimit). Stabile Signatur prüfen. | 4 · ✅ 20.11. Branch `fix/permission-prompt-timeout`: Zeitlimit 8 s für alle Berechtigungsanfragen, Doctor meldet `pending`. Offen: stabile Signatur. |
-| 14 | `mail_create_draft` kann keine Anhänge mitgeben. Ein Entwurf mit Anhang geht nur per AppleScript (`make new attachment`, `save`). Ausserdem öffnet das Tool immer ein Compose-Fenster. (gefunden 27.11.) | Parameter `attachments` (Dateipfade, nur unter Home wie `mail_save_attachment`), Option «nur speichern» ohne Fenster, Rückgabe der Message-ID des Entwurfs | 2 · offen |
+| 14 | `mail_create_draft` kann keine Anhänge mitgeben. Ein Entwurf mit Anhang geht nur per AppleScript (`make new attachment`, `save`). Ausserdem öffnet das Tool immer ein Compose-Fenster. (gefunden 27.11.) | Parameter `attachments` (Dateipfade, nur unter Home wie `mail_save_attachment`), Option «nur speichern» ohne Fenster, Rückgabe der Message-ID des Entwurfs | 2 · ✅ 27.11. Branch `feat/mail-draft-attachments` (`attachments`, `openWindow: false`, `messageId` + Drafts-Locator), live am Mac getestet. Mail behält per Skript erzeugte Compose-Objekte unsichtbar bis zum Beenden; der Entwurf ist davon nicht betroffen. icloud-mcp-Gegenstück dort #6. |
 | 15 | Mails lassen sich nicht exportieren. HTML-Quittungen ohne PDF-Anhang (z. B. Bahn-Tickets) brauchten als Beleg einen Umweg: `source of message` → `.eml` → HTML-Teil → PDF per WebKit (gefunden 27.11.) | `mail_export_message` mit `format: eml \| pdf`, PDF über WebKit mit blockierten externen Bildern (keine Tracking-Pixel), optional mehrere Mails in ein PDF | 2 · offen |
 | 16 | `mail_search` mit `mailbox: all` und `searchIn: subject` ohne Konto lief ins 30-s-Limit, Body-Suche auch mit Konto (gesehen 27.11.). AppleScript-Filter pro Postfach war schneller. | Pro Postfach suchen und Teilergebnisse zurückgeben statt abbrechen, Fehlermeldung mit Alternative (z. B. `mail_list_messages` mit Datumsfilter) | 2 · offen |
 
@@ -75,6 +75,7 @@ Orchard im Fork verbessern und lokal nutzen (kein aktives Upstreaming, Entscheid
 | `feat/calendar-write` | `fix/local-time-dates` | #5 | ja, nach #11 und Live-Test |
 | `feat/reminders-update` | `fix/local-time-dates` | #6 | ja, nach #11 und Live-Test |
 | `feat/calendar-compact-output` | `main` | #12 | ja |
+| `feat/mail-draft-attachments` | `main` | #14 | nein (nur Fork) |
 | `fix/full-access-usage-keys` | `main` | macOS-14-Keys für EventKit | ja |
 | `fork/local` | `main` | früher Sammelbranch; seit 20.11. ist `main` gleich weit, `fork/local` nicht mehr nötig | nein |
 
@@ -89,7 +90,7 @@ Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` 
 | 1 Setup | Fork ✅ 13.11. · Build + Tests auf dem Mac ✅ 20.11. (153/153) · Bugs #8 und #10 ✅ 20.11. (Branches, nicht gepusht) · offen: Claude-Config (Code + Desktop) auf den lokalen Build umstellen (heute: globale npm-Installation) | grösstenteils erledigt 20.11.2026 |
 | 2a Mail | #1, #2 | ✅ 20.11.2026 (Branch, live nur ohne echte Verschiebung getestet) |
 | 2b Mail | #3, #4, #7 | ✅ 20.11.2026 (Branches) |
-| 2c Mail | #14, #15, #16 | offen (neu 27.11.) |
+| 2c Mail | #14, #15, #16 | #14 ✅ 27.11. · #15, #16 offen |
 | 3 Kalender & Reminders | #5, #6, #11, #12 | ✅ 20.11.2026 (Branches). #5 und #6 noch live testen, sobald der Kalender-/Reminders-Dialog bestätigt ist. |
 | 4 Abschluss | Tests, README, #9, Version taggen | #9 ✅ 20.11. · alles gepusht ✅ 20.11. · offen: Live-Tests am Mac (Mail verschieben/markieren, Kalender #5, Reminders #6), Version taggen |
 | 5 Linux | siehe unten | Schritte 1–6 ✅ 20.11.2026 (Branch `feat/linux-icloud-backend`, in `main`). Offen: Test auf einem echten Linux-Rechner gegen iCloud. |
@@ -126,7 +127,7 @@ Plan:
    | `mail_move` | `move_message` (einzeln), `move_messages` (Batch, im icloud-mcp-Fork `main` seit 20.11.) |
    | `mail_set_flag`, `mail_mark_read` | `set_message_flags` |
    | `mail_create_mailbox` | `create_mailbox` (im icloud-mcp-Fork `main` seit 20.11., upstream fehlt es) |
-   | `mail_create_draft`, `mail_save_attachment` | fehlt bzw. anders (`send_message` sendet direkt, nicht als Entwurf) |
+   | `mail_create_draft`, `mail_save_attachment` | fehlt bzw. anders (`send_message` sendet direkt, nicht als Entwurf). Entwurf mit Anhang als icloud-mcp #6 vorgemerkt. |
 
 4. **Sicherheit:** Die App-Safety-Grenzen aus `src/safety.ts` (Zeit, Ausgabegrösse, breite Anfragen ablehnen) gelten auch für den Linux-Pfad. icloud-mcp standardmässig nur lesend starten (`ICLOUD_MCP_READ_ONLY=true`). Schreibrechte nur gezielt freigeben.
 5. **Paket:** `"os"` um `linux` erweitern. `postinstall.sh` überspringt auf Linux den Swift-Build. README-Abschnitt «Linux» ergänzen.

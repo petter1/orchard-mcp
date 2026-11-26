@@ -594,8 +594,51 @@ enum MailBridge {
         }
     }
 
-    /// Create a draft email in Mail.app. Opens the compose window for user review.
-    static func createDraft(to: [String], cc: [String]?, bcc: [String]?, subject: String, body: String, account: String?) {
+    /// Most files a draft may carry, and their combined size. Mail providers
+    /// reject larger messages anyway; failing early keeps Mail.app responsive.
+    static let draftAttachmentMaxCount = 10
+    static let draftAttachmentMaxBytes: Int64 = 25 * 1024 * 1024
+
+    /// Resolve draft attachment paths: each must be a regular file under the
+    /// home directory, and together they must stay within the size limit.
+    /// Returns the resolved paths, or nil after printing an error.
+    static func resolveDraftAttachments(_ paths: [String]) -> [String]? {
+        guard paths.count <= draftAttachmentMaxCount else {
+            JSONOutput.error("Too many attachments (\(paths.count)). At most \(draftAttachmentMaxCount) files per draft.")
+            return nil
+        }
+        let fm = FileManager.default
+        var resolved: [String] = []
+        var totalBytes: Int64 = 0
+        for path in paths {
+            guard let file = FilesBridge.validatePath(path, mustExist: true) else {
+                JSONOutput.error("Attachment is outside the home directory or does not exist: \(path)")
+                return nil
+            }
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: file, isDirectory: &isDir), !isDir.boolValue,
+                  fm.isReadableFile(atPath: file) else {
+                JSONOutput.error("Attachment is not a readable file: \(path)")
+                return nil
+            }
+            let size = ((try? fm.attributesOfItem(atPath: file))?[.size] as? NSNumber)?.int64Value ?? 0
+            totalBytes += size
+            resolved.append(file)
+        }
+        guard totalBytes <= draftAttachmentMaxBytes else {
+            JSONOutput.error("Attachments are too large together (\(totalBytes / 1024 / 1024) MB). At most \(draftAttachmentMaxBytes / 1024 / 1024) MB per draft.")
+            return nil
+        }
+        return resolved
+    }
+
+    /// Create a draft email in Mail.app and save it to the Drafts mailbox.
+    /// With openWindow the compose window stays open for review; without it the
+    /// draft is saved and closed. Returns the draft's RFC Message-ID when Mail
+    /// lists it in the Drafts mailbox within a few seconds.
+    static func createDraft(to: [String], cc: [String]?, bcc: [String]?, subject: String, body: String, account: String?, attachments: [String] = [], openWindow: Bool = true) {
+        guard let files = resolveDraftAttachments(attachments) else { return }
+
         var recipientLines = ""
         for addr in to {
             recipientLines += "        make new to recipient with properties {address:\"\(escapeForAppleScript(addr))\"}\n"
@@ -611,6 +654,21 @@ enum MailBridge {
             }
         }
 
+        var fileLines = ""
+        var attachmentLines = ""
+        for (i, file) in files.enumerated() {
+            fileLines += "set draftFile\(i) to POSIX file \"\(escapeForAppleScript(file))\"\n"
+            attachmentLines += "            make new attachment with properties {file name:draftFile\(i)} at after last paragraph\n"
+        }
+        let attachmentBlock = files.isEmpty ? "" : """
+                tell content
+        \(attachmentLines)        end tell
+                end tell
+                delay 1
+                tell newMsg
+
+        """
+
         let senderLine: String
         if let acct = account {
             senderLine = "    set sender of newMsg to \"\(escapeForAppleScript(acct))\""
@@ -618,24 +676,68 @@ enum MailBridge {
             senderLine = ""
         }
 
+        // Mail keeps scripted outgoing messages (hidden) until it quits; close
+        // and delete do not drop them. The saved draft is unaffected (checked
+        // live 27.11.2026), so closing is only a courtesy for hidden drafts.
+        let closeLine = openWindow ? "" : "    close newMsg saving no"
+        let escapedSubject = escapeForAppleScript(subject)
+
+        // Mail sets the draft's date on save; only drafts saved from now on
+        // with the same subject count as ours when looking up the Message-ID.
         let script = """
+        \(fileLines)set startDate to (current date) - 2
         tell application "Mail"
-            set newMsg to make new outgoing message with properties {subject:"\(escapeForAppleScript(subject))", content:"\(escapeForAppleScript(body))", visible:true}
+            set newMsg to make new outgoing message with properties {subject:"\(escapedSubject)", content:"\(escapeForAppleScript(body))", visible:\(openWindow ? "true" : "false")}
             tell newMsg
-        \(recipientLines)    end tell
+        \(recipientLines)\(attachmentBlock)    end tell
         \(senderLine)
+            save newMsg
+            set draftId to ""
+            set draftBox to ""
+            set draftAccount to ""
+            repeat 6 times
+                try
+                    set found to (every message of drafts mailbox whose subject is "\(escapedSubject)" and date received ≥ startDate)
+                    if (count of found) > 0 then
+                        set m to last item of found
+                        set draftId to message id of m
+                        try
+                            set draftBox to name of mailbox of m
+                            set draftAccount to name of account of mailbox of m
+                        end try
+                        exit repeat
+                    end if
+                end try
+                delay 0.5
+            end repeat
+        \(closeLine)
+            return draftId & ":::" & draftAccount & ":::" & draftBox
         end tell
         """
 
-        guard runAppleScript(script) != nil else { return }
+        guard let raw = runAppleScript(script) else { return }
+        let fields = raw.components(separatedBy: ":::")
 
         var result: [String: Any] = [
             "subject": subject,
-            "to": to
+            "to": to,
+            "saved": true,
+            "windowOpen": openWindow,
+            "attachments": files.map { ($0 as NSString).lastPathComponent }
         ]
         if let cc = cc { result["cc"] = cc }
         if let bcc = bcc { result["bcc"] = bcc }
         if let account = account { result["account"] = account }
+        if let id = fields.first, !id.isEmpty {
+            result["messageId"] = id
+            if fields.count > 2, !fields[1].isEmpty, !fields[2].isEmpty {
+                result["draftAccount"] = fields[1]
+                result["draftMailbox"] = fields[2]
+            }
+        } else {
+            result["messageId"] = NSNull()
+            result["note"] = "Draft saved, but Mail did not list it in the Drafts mailbox yet. Find it later with mail.search in the Drafts mailbox."
+        }
         JSONOutput.success(result)
     }
 

@@ -415,11 +415,17 @@ struct MailCreateDraft: AsyncParsableCommand {
     @Option(name: .long, help: "Sender email address (from mail-accounts)")
     var account: String?
 
+    @Option(name: .long, help: "File to attach, under the home directory (repeat for several)")
+    var attachment: [String] = []
+
+    @Option(name: .long, help: "Keep the compose window open (default: true)")
+    var openWindow: Bool = true
+
     func run() async throws {
         let toAddrs = to.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         let ccAddrs = cc?.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         let bccAddrs = bcc?.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        MailBridge.createDraft(to: toAddrs, cc: ccAddrs, bcc: bccAddrs, subject: subject, body: body, account: account)
+        MailBridge.createDraft(to: toAddrs, cc: ccAddrs, bcc: bccAddrs, subject: subject, body: body, account: account, attachments: attachment, openWindow: openWindow)
     }
 }
 
