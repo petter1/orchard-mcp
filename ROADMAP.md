@@ -88,6 +88,7 @@ Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` 
 | 3 Kalender & Reminders | #5, #6, #11, #12 | ✅ 20.11.2026 (Branches). #5 und #6 noch live testen, sobald der Kalender-/Reminders-Dialog bestätigt ist. |
 | 4 Abschluss | Tests, README, #9, Version taggen | #9 ✅ 20.11. · alles gepusht ✅ 20.11. · offen: Live-Tests am Mac (Mail verschieben/markieren, Kalender #5, Reminders #6), Version taggen |
 | 5 Linux | siehe unten | Schritte 1–6 ✅ 20.11.2026 (Branch `feat/linux-icloud-backend`, in `main`). Offen: Test auf einem echten Linux-Rechner gegen iCloud. |
+| 6 Messenger | siehe unten | offen, als Nächstes Recherche (kein Code) |
 
 Hinweis: Phase 1 muss vor den anderen laufen. Fällt sie später, verschieben sich die übrigen.
 
@@ -127,3 +128,23 @@ Plan:
 6. **Tests:** Backend-Client mit einem Fake-MCP-Server testen. Diese Tests laufen ohne macOS und ohne iCloud.
 
 Phase 5 bleibt im Fork (Entscheid 19.11.: kein aktives Upstreaming).
+
+## Phase 6: Messenger
+
+Aufgenommen 18.11.2026, Nummer 6 seit 26.11. (Phase 5 Linux war da schon umgesetzt).
+
+Ziel: Nachrichten lesen und Antworten als Entwurf vorbereiten. Zuerst iMessage, danach Signal, WhatsApp, Matrix, Telegram, Instagram-DMs und Facebook Messenger.
+
+**Grundsatz: zuerst bestehende Lösungen suchen und einbinden, nicht selbst bauen.**
+
+Zu prüfen:
+- **iMessage:** bestehende MCP-Server oder direkter Lesezugriff auf `~/Library/Messages/chat.db`. Das geht nur unter macOS und braucht Festplattenvollzugriff.
+- **Matrix als Drehscheibe:** Mit Bridges (z. B. die mautrix-Familie für WhatsApp, Signal, Telegram, Instagram und Messenger) liefen alle Dienste über **eine** Matrix-Schnittstelle, auch auf Linux. Ein Matrix-Server (Synapse) steht zur Verfügung. Ob Bridges darauf laufen dürfen, klärt der Besitzer selbst ab. Bis dahin nichts auf dem Server einrichten.
+- Pro Kandidat festhalten: Lizenz, Wartungsstand, Lesen/Entwurf/Senden getrennt schaltbar, wo Zugangsdaten liegen.
+
+Regeln:
+- **Nur lesen und Entwürfe.** Senden macht der Besitzer selbst. Kein Tool, das ohne Bestätigung sendet.
+- **Chats Dritter nie ins Repo**, auch nicht in Tests, Fixtures oder Logs. Testdaten nur synthetisch.
+- Die App-Safety-Grenzen aus `src/safety.ts` gelten auch hier (Zeit, Ausgabegrösse, breite Anfragen ablehnen).
+
+Nächster Schritt: Recherche bestehender Lösungen für iMessage und Matrix. Das Ergebnis kommt hier als Tabelle mit Empfehlung, noch ohne Code.
