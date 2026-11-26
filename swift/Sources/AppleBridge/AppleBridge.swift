@@ -449,7 +449,7 @@ struct MailSaveAttachment: AsyncParsableCommand {
     var index: Int
 
     @Option(name: .long, help: "Output directory")
-    var path: String = "/tmp/orchard-mcp-attachments"
+    var path: String = "~/Downloads"
 
     func run() async throws {
         MailBridge.saveAttachment(messageId: id, index: index, outputDir: path, account: account, mailbox: mailbox)

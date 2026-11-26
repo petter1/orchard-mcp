@@ -378,7 +378,7 @@ export function registerMailTools(server: McpServer): void {
       path: z
         .string()
         .optional()
-        .describe("Output directory (default: /tmp/orchard-mcp-attachments)"),
+        .describe("Output directory under the home directory (default: ~/Downloads)"),
     },
     async ({ messageId, account, mailbox, index, path }) => {
       requireMailLocator("mail.save_attachment", { account, mailbox });
