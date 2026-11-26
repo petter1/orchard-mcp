@@ -98,7 +98,7 @@ Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` 
 | 3 Kalender & Reminders | #5, #6, #11, #12 | ✅ 20.11.2026 (Branches). #5 und #6 noch live testen, sobald der Kalender-/Reminders-Dialog bestätigt ist. |
 | 4 Abschluss | Tests, README, #9, Version taggen | #9 ✅ 20.11. · alles gepusht ✅ 20.11. · offen: Live-Tests am Mac (Mail verschieben/markieren, Kalender #5, Reminders #6), Version taggen |
 | 5 Linux | siehe unten | Schritte 1–6 ✅ 20.11.2026 (Branch `feat/linux-icloud-backend`, in `main`). Offen: Test auf einem echten Linux-Rechner gegen iCloud. |
-| 6 Messenger | siehe unten | offen, als Nächstes Recherche (kein Code) |
+| 6 Messenger | siehe unten | Recherche ✅ 27.11.2026 (Empfehlung unten), wartet auf Entscheid des Besitzers |
 
 Hinweis: Phase 1 muss vor den anderen laufen. Fällt sie später, verschieben sich die übrigen.
 
@@ -157,4 +157,36 @@ Regeln:
 - **Chats Dritter nie ins Repo**, auch nicht in Tests, Fixtures oder Logs. Testdaten nur synthetisch.
 - Die App-Safety-Grenzen aus `src/safety.ts` gelten auch hier (Zeit, Ausgabegrösse, breite Anfragen ablehnen).
 
-Nächster Schritt: Recherche bestehender Lösungen für iMessage und Matrix. Das Ergebnis kommt hier als Tabelle mit Empfehlung, noch ohne Code.
+### Recherche 27.11.2026 (ohne Code, nichts installiert)
+
+Stand GitHub-API am 27.11.2026. Alle MCP-Kandidaten sind junge Ein-Personen-Projekte (0–34 Sterne). Vor einer Nutzung: Code lesen, Version fest pinnen (nie `@latest`), selbst bauen.
+
+**iMessage** (alle lesen `~/Library/Messages/chat.db` direkt und brauchen dafür Festplattenvollzugriff für die App, die den Server startet)
+
+| Projekt | Lizenz | Letzter Push | Lesen / Entwurf / Senden | Bewertung |
+|---|---|---|---|---|
+| [anipottsbuilds/imessage-mcp](https://github.com/anipottsbuilds/imessage-mcp) | MIT | 25.11.2026 | nur lesen (Suche, Verläufe, Bilder ohne Ortsdaten), `draft_reply` nur als Text | **beste Passung** zur Regel «nur lesen + Entwürfe»; TypeScript, npm |
+| [kashyapmanu/imessage-mcp](https://github.com/kashyapmanu/imessage-mcp) | MIT | 20.10.2026 | nur lesen | klein, kaum genutzt |
+| [daveremy/imessage-mcp](https://github.com/daveremy/imessage-mcp) | MIT | 04.08.2026 | lesen + senden | Senden widerspricht der Regel |
+| [adelaidasofia/imessage-mcp](https://github.com/adelaidasofia/imessage-mcp) | MIT | 23.11.2026 | lesen, Senden per AppleScript mit Bestätigung | Python; Senden müsste weg |
+| [tszaks/imessage-mcp](https://github.com/tszaks/imessage-mcp), [shadow173/imessage-mcp](https://github.com/shadow173/imessage-mcp) | MIT | Okt./Nov. 2026 | lesen + senden (tszaks auch Löschen in `chat.db`) | ausgeschlossen |
+
+**Matrix** (für WhatsApp, Signal, Telegram, Instagram, Messenger über mautrix-Bridges; läuft auch auf Linux)
+
+| Projekt | Lizenz | Letzter Push | Lesen / Entwurf / Senden | Bewertung |
+|---|---|---|---|---|
+| [RoiArthurB/mcp-matrix-ro](https://github.com/RoiArthurB/mcp-matrix-ro) | Apache-2.0 | 01.11.2026 | **nur lesen, im Code erzwungen** (HTTP-Allowlist nur GET + `/search`, getestet; keine Lesebestätigungen); Token als Datei, Cache ohne Nachrichtentexte | **beste Passung**; Go-Binary; E2EE wird nicht erwähnt, darum für unverschlüsselte Bridge-Räume oder ein eigenes Archivkonto |
+| [daedalus-sh/matrix-bridge-mcp](https://github.com/santiagotoscanini/matrix-bridge-mcp) | MIT | 11.11.2026 | nur lesen (Bridge-Chats) | Alternative, Go |
+| [Antoni-Czaplicki/matrix-mcp](https://github.com/Antoni-Czaplicki/matrix-mcp) | MIT | 23.11.2026 | voller Zugriff inkl. Senden, Löschen, Bridge-Befehle, rohe Admin-API; E2EE | technisch am stärksten, widerspricht aber der Regel; nur mit entfernten Schreib-Tools denkbar |
+| [qechris/matrix-mcp](https://github.com/qechris/matrix-mcp) (Rust), [Baho73/mcp-server-matrix](https://github.com/Baho73/mcp-server-matrix) (Python), [elkimek/matrix-bridge](https://github.com/elkimek/matrix-bridge) (GPL-3.0) | | 2026 | lesen + senden | nicht nötig |
+| [mautrix](https://github.com/mautrix) whatsapp / signal / telegram / meta (+ neues instagram) | AGPL-3.0 | 26.11.2026 | Bridges, keine MCP-Server | aktiv gepflegt (monatliche Releases). Instagram läuft seit Aug. 2026 nur über die neue Instagram-Bridge, Telegram seit Apr. 2026 als Go-Version. AGPL ist für Selbstbetrieb unproblematisch. |
+
+**Befunde**
+- Matrix kennt keine serverseitigen Entwürfe. «Entwurf» heisst dort und bei iMessage: Claude schreibt den Text, der Besitzer sendet selbst. Das deckt sich mit der Regel.
+- Festplattenvollzugriff für Claude oder das Terminal ist eine sehr breite Freigabe. Eine eigene Orchard-Lösung (`messages_*`, nur lesend, SQLite in der Swift-Bridge) bräuchte die Freigabe nur für `AppleBridge.app`. Das passt zum bestehenden TCC-Muster, ist aber Eigenbau.
+
+**Empfehlung**
+1. **Matrix:** `mcp-matrix-ro` (Apache-2.0, Lesen im Code erzwungen). Voraussetzung: Der Besitzer klärt, ob die mautrix-Bridges auf der Synapse laufen dürfen (siehe oben). Bis dahin nichts einrichten.
+2. **iMessage:** Entscheid des Besitzers zwischen (a) `anipottsbuilds/imessage-mcp` nach Code-Review, gepinnt, mit Festplattenvollzugriff für die Claude-App, oder (b) einem schmalen Orchard-Eigenbau, nur lesend, mit der Freigabe nur für `AppleBridge.app`. Empfehlung (b), weil die Freigabe enger ist und es keine fremde npm-Abhängigkeit braucht. Das widerspricht allerdings dem Grundsatz «zuerst bestehende Lösungen», darum entscheidet der Besitzer.
+
+Nächster Schritt: Entscheid des Besitzers zu iMessage (a/b) und zu den Bridges auf der Synapse.
