@@ -49,6 +49,7 @@ struct AppleBridge: AsyncParsableCommand {
             MailFlagged.self,
             MailCreateDraft.self,
             MailSaveAttachment.self,
+            MailExportMessage.self,
             MailMove.self,
             MailCreateMailbox.self,
             MailSetStatus.self,
@@ -452,6 +453,33 @@ struct MailSaveAttachment: AsyncParsableCommand {
 
     func run() async throws {
         MailBridge.saveAttachment(messageId: id, index: index, outputDir: path, account: account, mailbox: mailbox)
+    }
+}
+
+struct MailExportMessage: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "mail-export",
+        abstract: "Export a message as .eml (raw source) or .pdf (rendered, remote content blocked)."
+    )
+
+    @Option(name: .long, help: "Message ID (from mail-search or mail-unread)")
+    var id: String
+
+    @Option(name: .long, help: "Mail account name from the search/list result")
+    var account: String
+
+    @Option(name: .long, help: "Mailbox name/path from the search/list result")
+    var mailbox: String
+
+    @Option(name: .long, help: "Export format: eml or pdf")
+    var format: String = "pdf"
+
+    @Option(name: .long, help: "Output directory under the home directory")
+    var path: String = "~/Downloads"
+
+    @MainActor
+    func run() async throws {
+        MailBridge.exportMessage(messageId: id, account: account, mailbox: mailbox, format: format, outputDir: path)
     }
 }
 

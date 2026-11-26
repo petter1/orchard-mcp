@@ -4,7 +4,7 @@ Diese Datei gilt nur für den Fork. Sie soll reichen, damit eine Session ohne Vo
 
 - Fork: https://github.com/petter1/orchard-mcp (`origin`)
 - Upstream: https://github.com/l22-io/orchard-mcp (`upstream`), MIT, TypeScript + Swift-Bridge
-- Stand 20.11.2026: `main` = upstream 0.6.5 + alle Fork-Änderungen (#1–#13 ausser offenen Live-Tests), 74 Tools, 184/184 Tests. `main` ist der Arbeitsstand für alle Sessions.
+- Stand 27.11.2026: `main` = upstream 0.6.5 + alle Fork-Änderungen (#1–#16 ausser offenen Live-Tests), 75 Tools, 219/219 Tests. `main` ist der Arbeitsstand für alle Sessions.
 - Schwesterprojekt: https://github.com/petter1/icloud-mcp (Go, iCloud über CalDAV/CardDAV/IMAP/SMTP, siehe dort `ROADMAP.md`)
 
 ## Ziel
@@ -51,8 +51,9 @@ Orchard im Fork verbessern und lokal nutzen (kein aktives Upstreaming, Entscheid
 | 12 | Grosse Antworten (Kalender 3 Wochen ≈ 120 KB) sprengen den Kontext | Kompaktes Ausgabeformat / Feldauswahl | 3 · ✅ 20.11. Branch `feat/calendar-compact-output` (`detail: "compact"`) |
 | 13 | Jeder Neu-Build signiert `AppleBridge.app` ad hoc neu. macOS fragt dann Kalender/Kontakte erneut ab. Der Doctor wartet bei `notDetermined` ohne Zeitlimit auf den Dialog (gesehen 20.11.: hängt > 2 min, MCP-Aufruf läuft nach 20 s in den Timeout). | Doctor soll nur Status melden und nicht selbst nachfragen (oder mit Zeitlimit). Stabile Signatur prüfen. | 4 · ✅ 20.11. Branch `fix/permission-prompt-timeout`: Zeitlimit 8 s für alle Berechtigungsanfragen, Doctor meldet `pending`. Offen: stabile Signatur. |
 | 14 | `mail_create_draft` kann keine Anhänge mitgeben. Ein Entwurf mit Anhang geht nur per AppleScript (`make new attachment`, `save`). Ausserdem öffnet das Tool immer ein Compose-Fenster. (gefunden 27.11.) | Parameter `attachments` (Dateipfade, nur unter Home wie `mail_save_attachment`), Option «nur speichern» ohne Fenster, Rückgabe der Message-ID des Entwurfs | 2 · ✅ 27.11. Branch `feat/mail-draft-attachments` (`attachments`, `openWindow: false`, `messageId` + Drafts-Locator), live am Mac getestet. Mail behält per Skript erzeugte Compose-Objekte unsichtbar bis zum Beenden; der Entwurf ist davon nicht betroffen. icloud-mcp-Gegenstück dort #6. |
-| 15 | Mails lassen sich nicht exportieren. HTML-Quittungen ohne PDF-Anhang (z. B. Bahn-Tickets) brauchten als Beleg einen Umweg: `source of message` → `.eml` → HTML-Teil → PDF per WebKit (gefunden 27.11.) | `mail_export_message` mit `format: eml \| pdf`, PDF über WebKit mit blockierten externen Bildern (keine Tracking-Pixel), optional mehrere Mails in ein PDF | 2 · offen |
+| 15 | Mails lassen sich nicht exportieren. HTML-Quittungen ohne PDF-Anhang (z. B. Bahn-Tickets) brauchten als Beleg einen Umweg: `source of message` → `.eml` → HTML-Teil → PDF per WebKit (gefunden 27.11.) | `mail_export_message` mit `format: eml \| pdf`, PDF über WebKit mit blockierten externen Bildern (keine Tracking-Pixel), optional mehrere Mails in ein PDF | 2 · ✅ 27.11. Branch `feat/mail-export-message`: `mail_export_message` (`pdf` Standard, `eml`), Ziel unter Home (Standard `~/Downloads`), nie überschreiben. PDF: A4 mit Kopfblock, JavaScript aus, alle Ladevorgänge ausser `data:` gesperrt (geprüft: Kontroll-Server bekam ohne Sperre 1, mit Sperre 0 Anfragen), `cid:`-Bilder eingebettet. Live mit SBB-Quittung geprüft. Dabei gefunden und behoben: `OsascriptRunner` blockierte bei Ausgaben über ~64 KB bis zum Zeitlimit. Offen: mehrere Mails in ein PDF. |
 | 16 | `mail_search` mit `mailbox: all` und `searchIn: subject` ohne Konto lief ins 30-s-Limit, Body-Suche auch mit Konto (gesehen 27.11.). AppleScript-Filter pro Postfach war schneller. | Pro Postfach suchen und Teilergebnisse zurückgeben statt abbrechen, Fehlermeldung mit Alternative (z. B. `mail_list_messages` mit Datumsfilter) | 2 · ✅ 27.11. Branch `fix/mail-search-partial-results`: Zeitbudget 15 s zwischen den Postfächern, danach `partial: true` + `unsearchedMailboxes`; Zeitüberschreitungen nennen Alternativen. Live geprüft (Body-Suche über iCloud: Teilergebnis nach 27 s). Rest: Ein einzelnes langsames Postfach lässt sich nicht unterbrechen. Verschachtelte Postfächer erscheinen nur mit ihrem Blattnamen (wie bisher in Suchergebnissen). |
+| 17 | **Bug:** `mail_save_attachment` ohne `path` nutzt `/tmp/orchard-mcp-attachments`, die Bridge erlaubt aber nur Pfade unter Home. Der Standard schlägt darum immer fehl (gefunden 27.11. im Code, nicht live). | Standard unter Home (z. B. `~/Downloads`), Beschreibung anpassen | 2 · offen |
 
 ## Doppelarbeit 18.–20.11.2026 (erledigt)
 
@@ -77,6 +78,7 @@ Orchard im Fork verbessern und lokal nutzen (kein aktives Upstreaming, Entscheid
 | `feat/calendar-compact-output` | `main` | #12 | ja |
 | `feat/mail-draft-attachments` | `main` | #14 | nein (nur Fork) |
 | `fix/mail-search-partial-results` | `main` | #16 | nein (nur Fork) |
+| `feat/mail-export-message` | `main` | #15 | nein (nur Fork) |
 | `fix/full-access-usage-keys` | `main` | macOS-14-Keys für EventKit | ja |
 | `fork/local` | `main` | früher Sammelbranch; seit 20.11. ist `main` gleich weit, `fork/local` nicht mehr nötig | nein |
 
@@ -91,7 +93,7 @@ Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` 
 | 1 Setup | Fork ✅ 13.11. · Build + Tests auf dem Mac ✅ 20.11. (153/153) · Bugs #8 und #10 ✅ 20.11. (Branches, nicht gepusht) · offen: Claude-Config (Code + Desktop) auf den lokalen Build umstellen (heute: globale npm-Installation) | grösstenteils erledigt 20.11.2026 |
 | 2a Mail | #1, #2 | ✅ 20.11.2026 (Branch, live nur ohne echte Verschiebung getestet) |
 | 2b Mail | #3, #4, #7 | ✅ 20.11.2026 (Branches) |
-| 2c Mail | #14, #15, #16 | #14, #16 ✅ 27.11. · #15 offen |
+| 2c Mail | #14, #15, #16 | ✅ 27.11.2026 (offen nur: mehrere Mails in ein PDF, #17) |
 | 3 Kalender & Reminders | #5, #6, #11, #12 | ✅ 20.11.2026 (Branches). #5 und #6 noch live testen, sobald der Kalender-/Reminders-Dialog bestätigt ist. |
 | 4 Abschluss | Tests, README, #9, Version taggen | #9 ✅ 20.11. · alles gepusht ✅ 20.11. · offen: Live-Tests am Mac (Mail verschieben/markieren, Kalender #5, Reminders #6), Version taggen |
 | 5 Linux | siehe unten | Schritte 1–6 ✅ 20.11.2026 (Branch `feat/linux-icloud-backend`, in `main`). Offen: Test auf einem echten Linux-Rechner gegen iCloud. |

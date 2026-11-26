@@ -401,6 +401,54 @@ export function registerMailTools(server: McpServer): void {
   );
 
   server.tool(
+    "mail.export_message",
+    "Export one message to a file under the home directory: format 'pdf' (default) renders the HTML or text body with a header block (subject, from, to, date) as an A4 PDF, with JavaScript off and all remote content blocked (no tracking pixels); format 'eml' saves the raw source. Use it for receipts that come as HTML without a PDF attachment. Requires account and mailbox from a search/list result. Never overwrites: an existing name gets a ' (2)' suffix. Returns the file path. Requires Mail.app to be running.",
+    {
+      messageId: z
+        .string()
+        .min(1)
+        .describe("Message ID (from mail.search, mail.list_messages etc.)"),
+      account: z
+        .string()
+        .min(1)
+        .describe("Mail account name from the search/list result"),
+      mailbox: z
+        .string()
+        .min(1)
+        .describe("Mailbox name/path from the search/list result"),
+      format: z
+        .enum(["pdf", "eml"])
+        .optional()
+        .describe("pdf (default) or eml"),
+      path: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("Output directory under the home directory (default: ~/Downloads)"),
+    },
+    async ({ messageId, account, mailbox, format, path }) => {
+      const args = [
+        "mail-export",
+        "--id",
+        messageId,
+        "--account",
+        account,
+        "--mailbox",
+        mailbox,
+        "--format",
+        format ?? "pdf",
+      ];
+      if (path) {
+        args.push("--path", path);
+      }
+      const data = await safeBridgeData(args, OPERATION_PROFILES.mailExport);
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+  );
+
+  server.tool(
     "mail.move",
     `Move one or more messages to another mailbox (folder), optionally in another account. Requires the source account and mailbox from a recent mail.search, mail.unread_summary, or mail.flagged result. Up to ${MAIL_BATCH_MAX_IDS} message IDs per call. The message ID (RFC Message-ID) stays the same after the move; use it with the returned target account/mailbox. Reports moved, notFound, and failed IDs separately. The target mailbox must exist (see mail.create_mailbox). Requires Mail.app to be running.`,
     {

@@ -147,11 +147,22 @@ enum OsascriptRunner {
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
 
+        // Reason: drain both pipes while the script runs. Reading only after
+        // exit deadlocks once output exceeds the pipe buffer (~64 KB): osascript
+        // blocks on write and never exits, so every large result hit the timeout.
+        var outData = Data()
+        var errData = Data()
+        let readers = DispatchGroup()
+        DispatchQueue.global().async(group: readers) {
+            outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        }
+        DispatchQueue.global().async(group: readers) {
+            errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        }
+
         task.waitUntilExit()
         watchdog.cancel()
-
-        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        readers.wait()
         let stdout = String(data: outData, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let stderr = String(data: errData, encoding: .utf8)?

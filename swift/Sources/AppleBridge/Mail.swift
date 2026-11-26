@@ -1057,7 +1057,7 @@ enum MailBridge {
         "Narrow the search (specific account and mailbox, or searchIn subject), " +
         "or list the mailbox with mail.list_messages and a since/before date window."
 
-    private static func runAppleScript(_ script: String, timeoutHint: String = "Narrow the search scope (specific --account or --mailbox) or use --search-in subject.") -> String? {
+    static func runAppleScript(_ script: String, timeoutHint: String = "Narrow the search scope (specific --account or --mailbox) or use --search-in subject.") -> String? {
         return OsascriptRunner.run(
             script: script,
             timeout: mailAppleScriptTimeout,
@@ -1066,7 +1066,7 @@ enum MailBridge {
         )
     }
 
-    private static func escapeForAppleScript(_ str: String) -> String {
+    static func escapeForAppleScript(_ str: String) -> String {
         return str
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")

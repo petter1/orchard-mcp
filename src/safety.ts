@@ -84,6 +84,14 @@ export const OPERATION_PROFILES = {
     queueTimeoutMs: 500,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
   },
+  mailExport: {
+    // Reason: reads the full message source and may render it with WebKit.
+    name: "mail.export",
+    lane: "mail",
+    timeoutMs: 45_000,
+    queueTimeoutMs: 500,
+    maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+  },
   mailWrite: {
     name: "mail.write",
     lane: "mail",

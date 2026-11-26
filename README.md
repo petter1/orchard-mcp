@@ -51,7 +51,7 @@ Calendars"), triggered automatically on first use or during setup.
 
 ## Status
 
-Current release: 74 tools across Calendar, Mail, Reminders, Files, System, Numbers,
+Current release: 75 tools across Calendar, Mail, Reminders, Files, System, Numbers,
 Pages, Keynote, Notes, and Contacts. See [CHANGELOG.md](CHANGELOG.md) for release
 history.
 
@@ -134,7 +134,7 @@ On Linux, orchard-mcp serves Calendar, Contacts, and Mail from iCloud through
 [icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp), started as a child
 process over MCP stdio. The tool names stay the same as on macOS, so one client
 configuration works on both. Reminders, Notes, Files, Numbers, Pages, Keynote,
-`mail_create_draft`, and `mail_save_attachment` are not available on Linux.
+`mail_create_draft`, `mail_save_attachment`, and `mail_export_message` are not available on Linux.
 
 1. Build or download `icloud-mcp` and create an app-specific Apple password.
 2. Point Orchard at the binary and pass the icloud-mcp settings. Orchard forwards
@@ -204,6 +204,7 @@ Tool names use underscores for Claude Desktop Chat compatibility.
 - `mail_list_messages` - List a whole mailbox newest first, with paging and an optional date window
 - `mail_create_draft` - Save a draft email in Mail.app (never sends), optionally with file attachments and without opening a compose window; returns the draft's message ID
 - `mail_save_attachment` - Save an email attachment to disk by message ID, index, account, and mailbox
+- `mail_export_message` - Export a message as PDF (rendered, remote content blocked) or raw `.eml`, e.g. HTML receipts without a PDF attachment
 - `mail_move` - Move up to 25 messages to another mailbox (optionally another account); message IDs stay valid
 - `mail_create_mailbox` - Create a mailbox (folder), nested paths with `/`; idempotent
 - `mail_set_flag` - Flag or unflag up to 25 messages in one mailbox
@@ -320,6 +321,7 @@ apple-bridge mail-message
 apple-bridge mail-flagged
 apple-bridge mail-create-draft
 apple-bridge mail-save-attachment
+apple-bridge mail-export
 apple-bridge mail-move
 apple-bridge mail-create-mailbox
 apple-bridge mail-set-status

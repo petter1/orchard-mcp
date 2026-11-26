@@ -18,10 +18,12 @@ let package = Package(
             path: "Sources/AppleBridge",
             exclude: ["Info.plist"],
             linkerSettings: [
+                .linkedFramework("AppKit"),
                 .linkedFramework("EventKit"),
                 .linkedFramework("Foundation"),
                 .linkedFramework("PDFKit"),
-                .linkedFramework("Vision")
+                .linkedFramework("Vision"),
+                .linkedFramework("WebKit")
             ]
         )
     ]

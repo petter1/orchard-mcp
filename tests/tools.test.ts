@@ -14,7 +14,7 @@ const EXPECTED_TOOLS = [
   "calendar_create_event",
   "calendar_update_event",
   "calendar_delete_event",
-  // Mail (12)
+  // Mail (13)
   "mail_list_accounts",
   "mail_unread_summary",
   "mail_search",
@@ -27,6 +27,7 @@ const EXPECTED_TOOLS = [
   "mail_create_mailbox",
   "mail_set_flag",
   "mail_mark_read",
+  "mail_export_message",
   // Reminders (9)
   "reminders_list_lists",
   "reminders_list_reminders",
@@ -99,10 +100,10 @@ describe("tool registration", () => {
     server = createOrchardServer({ platform: "darwin" });
   });
 
-  it("registers exactly 74 tools", () => {
+  it("registers exactly 75 tools", () => {
     const tools = (server as any)._registeredTools as Record<string, unknown>;
     const names = Object.keys(tools);
-    assert.equal(names.length, 74, `Expected 74 tools, got ${names.length}: ${names.join(", ")}`);
+    assert.equal(names.length, 75, `Expected 75 tools, got ${names.length}: ${names.join(", ")}`);
   });
 
   it("uses Claude Desktop Chat-compatible tool names", () => {

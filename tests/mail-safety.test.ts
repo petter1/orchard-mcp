@@ -206,3 +206,36 @@ describe("mail.search partial results (#16)", () => {
     );
   });
 });
+
+describe("mail.export_message safety (#15)", () => {
+  const source = readRepoFile("swift/Sources/AppleBridge/MailExport.swift");
+
+  it("renders with JavaScript off and remote loads blocked, or not at all", () => {
+    assert.match(source, /allowsContentJavaScript = false/);
+    assert.match(source, /"url-filter":"\.\*"\},"action":\{"type":"block"\}/);
+    assert.match(source, /refusing to render without it/);
+    assert.match(source, /websiteDataStore = \.nonPersistent\(\)/);
+  });
+
+  it("writes only under home and never overwrites", () => {
+    assert.match(source, /FilesBridge\.validatePath\(outputDir, mustExist: false\)/);
+    assert.match(source, /\.withoutOverwriting/);
+    assert.match(source, /uniqueFileURL/);
+  });
+
+  it("requires account and mailbox in the tool schema", () => {
+    const tool = (createOrchardServer({ platform: "darwin" }) as any)._registeredTools
+      .mail_export_message;
+    assert.equal(tool.inputSchema.safeParse({ messageId: "x" }).success, false);
+    assert.equal(
+      tool.inputSchema.safeParse({ messageId: "x", account: "iCloud", mailbox: "INBOX", format: "eml" })
+        .success,
+      true
+    );
+    assert.equal(
+      tool.inputSchema.safeParse({ messageId: "x", account: "iCloud", mailbox: "INBOX", format: "html" })
+        .success,
+      false
+    );
+  });
+});
