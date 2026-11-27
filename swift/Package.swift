@@ -23,7 +23,8 @@ let package = Package(
                 .linkedFramework("Foundation"),
                 .linkedFramework("PDFKit"),
                 .linkedFramework("Vision"),
-                .linkedFramework("WebKit")
+                .linkedFramework("WebKit"),
+                .linkedLibrary("sqlite3")
             ]
         )
     ]

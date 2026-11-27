@@ -51,8 +51,8 @@ Calendars"), triggered automatically on first use or during setup.
 
 ## Status
 
-Current release: 75 tools across Calendar, Mail, Reminders, Files, System, Numbers,
-Pages, Keynote, Notes, and Contacts. See [CHANGELOG.md](CHANGELOG.md) for release
+Current release: 78 tools across Calendar, Mail, Reminders, Files, System, Numbers,
+Pages, Keynote, Notes, Contacts, and Messages. See [CHANGELOG.md](CHANGELOG.md) for release
 history.
 
 ## Requirements
@@ -84,6 +84,14 @@ undecided: Calendar, Reminders, and Contacts tools then fail after about 8 secon
 rebuild re-signs `AppleBridge.app` ad hoc, so macOS may ask again after an update or a
 source build. If no dialog appears, reset the decision and retry, e.g.
 `tccutil reset Calendar io.l22.apple-bridge` (`Reminders`, `AddressBook` for Contacts).
+
+### Messages (Full Disk Access)
+
+The `messages_*` tools read `~/Library/Messages/chat.db`, which macOS protects with
+Full Disk Access. Grant it to `AppleBridge.app` only, not to your terminal or MCP client:
+System Settings > Privacy & Security > Full Disk Access > `+`, then pick the bundle
+(`swift/.build/AppleBridge.app` for a source build). There is no dialog for this
+permission. The tools are read-only: they never send, mark as read, or change anything.
 
 ### From Source
 
@@ -133,7 +141,7 @@ Add to your MCP settings:
 On Linux, orchard-mcp serves Calendar, Contacts, and Mail from iCloud through
 [icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp), started as a child
 process over MCP stdio. The tool names stay the same as on macOS, so one client
-configuration works on both. Reminders, Notes, Files, Numbers, Pages, Keynote,
+configuration works on both. Reminders, Notes, Files, Numbers, Pages, Keynote, Messages,
 `mail_create_draft`, `mail_save_attachment`, and `mail_export_message` are not available on Linux.
 
 1. Build or download `icloud-mcp` and create an app-specific Apple password.
@@ -289,6 +297,11 @@ Tool names use underscores for Claude Desktop Chat compatibility.
 - `contacts_search` - Search contacts
 - `contacts_read_contact` - Read full contact details by ID
 
+### Messages (read-only)
+- `messages_list_chats` - Conversations, most recent first, with participants, unread count, and last-message preview
+- `messages_read_chat` - Messages of one conversation in order, paged with `before`; reactions left out, attachments by name only
+- `messages_search` - Case- and accent-insensitive text search, newest first, optional chat and date window
+
 ## Architecture
 
 Two-layer design:
@@ -380,12 +393,16 @@ apple-bridge notes-read
 apple-bridge contacts-groups
 apple-bridge contacts-search
 apple-bridge contacts-read
+apple-bridge messages-chats
+apple-bridge messages-read
+apple-bridge messages-search
 ```
 
 ## Environment Variables
 
 - `APPLE_BRIDGE_BIN` - Override path to the Swift binary
 - `APPLE_BRIDGE_APP` - Override path to the AppleBridge `.app` bundle
+- `APPLE_BRIDGE_MESSAGES_DB` - Read another Messages database instead of `~/Library/Messages/chat.db` (tests)
 
 ## License
 

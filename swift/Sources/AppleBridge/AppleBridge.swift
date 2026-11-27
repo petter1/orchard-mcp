@@ -109,6 +109,10 @@ struct AppleBridge: AsyncParsableCommand {
             NotesListNotes.self,
             NotesSearchCmd.self,
             NotesRead.self,
+            // Messages (read-only)
+            MessagesListChats.self,
+            MessagesReadChat.self,
+            MessagesSearch.self,
             // Contacts
             ContactsListGroups.self,
             ContactsSearchCmd.self,
@@ -1135,6 +1139,45 @@ struct NotesRead: ParsableCommand {
     @Option(name: .long, help: "Note ID (from notes-list or notes-search)") var id: String
     @Option(name: .long, help: "Max body characters (default: 8000, 0 = unlimited)") var maxBodyLength: Int = 8000
     func run() throws { NotesBridge.readNote(id: id, maxBodyLength: maxBodyLength) }
+}
+
+// MARK: - Messages Subcommands (read-only)
+
+struct MessagesListChats: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "messages-chats",
+        abstract: "List Messages conversations, most recent first (read-only)."
+    )
+    @Option(name: .long, help: "Max chats (1-100, default 20)") var limit: Int = 20
+    @Option(name: .long, help: "Chats to skip (default 0)") var offset: Int = 0
+    @Flag(name: .long, help: "Only chats with unread incoming messages") var unreadOnly = false
+    func run() throws { MessagesBridge.listChats(limit: limit, offset: offset, unreadOnly: unreadOnly) }
+}
+
+struct MessagesReadChat: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "messages-read",
+        abstract: "Read the newest messages of one conversation (read-only)."
+    )
+    @Option(name: .long, help: "Chat ID from messages-chats") var chat: Int64
+    @Option(name: .long, help: "Max messages (1-200, default 50)") var limit: Int = 50
+    @Option(name: .long, help: "Only messages before this ISO 8601 date (paging)") var before: String?
+    @Option(name: .long, help: "Only messages from this ISO 8601 date on") var since: String?
+    @Option(name: .long, help: "Max characters per message (50-10000, default 1000)") var maxLength: Int = 1000
+    func run() throws { MessagesBridge.readChat(chatId: chat, limit: limit, before: before, since: since, maxLength: maxLength) }
+}
+
+struct MessagesSearch: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "messages-search",
+        abstract: "Search message text, newest first (read-only)."
+    )
+    @Option(name: .long, help: "Text to find (case and accent insensitive)") var query: String
+    @Option(name: .long, help: "Limit to one chat ID") var chat: Int64?
+    @Option(name: .long, help: "Only messages from this ISO 8601 date on") var since: String?
+    @Option(name: .long, help: "Only messages before this ISO 8601 date") var before: String?
+    @Option(name: .long, help: "Max hits (1-50, default 20)") var limit: Int = 20
+    func run() throws { MessagesBridge.search(query: query, chatId: chat, since: since, before: before, limit: limit) }
 }
 
 // MARK: - Contacts Subcommands

@@ -10,6 +10,7 @@ import { registerPagesTools } from "./tools/pages.js";
 import { registerKeynoteTools } from "./tools/keynote.js";
 import { registerNotesTools } from "./tools/notes.js";
 import { registerContactsTools } from "./tools/contacts.js";
+import { registerMessagesTools } from "./tools/messages.js";
 import { registerIcloudTools } from "./icloud/index.js";
 import type { IcloudCaller } from "./icloud/client.js";
 
@@ -69,6 +70,7 @@ export function createOrchardServer(options: OrchardServerOptions = {}): McpServ
   registerKeynoteTools(server);
   registerNotesTools(server);
   registerContactsTools(server);
+  registerMessagesTools(server);
 
   return server;
 }

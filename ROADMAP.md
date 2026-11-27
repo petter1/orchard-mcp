@@ -4,7 +4,7 @@ Diese Datei gilt nur für den Fork. Sie soll reichen, damit eine Session ohne Vo
 
 - Fork: https://github.com/petter1/orchard-mcp (`origin`)
 - Upstream: https://github.com/l22-io/orchard-mcp (`upstream`), MIT, TypeScript + Swift-Bridge
-- Stand 27.11.2026: `main` = upstream 0.6.5 + alle Fork-Änderungen (#1–#16 ausser offenen Live-Tests), 75 Tools, 219/219 Tests. `main` ist der Arbeitsstand für alle Sessions.
+- Stand 27.11.2026: `main` = upstream 0.6.5 + alle Fork-Änderungen (#1–#16 ausser offenen Live-Tests), 78 Tools, 231/231 Tests. `main` ist der Arbeitsstand für alle Sessions.
 - Schwesterprojekt: https://github.com/petter1/icloud-mcp (Go, iCloud über CalDAV/CardDAV/IMAP/SMTP, siehe dort `ROADMAP.md`)
 
 ## Ziel
@@ -80,6 +80,7 @@ Orchard im Fork verbessern und lokal nutzen (kein aktives Upstreaming, Entscheid
 | `fix/mail-search-partial-results` | `main` | #16 | nein (nur Fork) |
 | `feat/mail-export-message` | `main` | #15 | nein (nur Fork) |
 | `fix/save-attachment-default-dir` | `main` | #17 | ja (Bug auch upstream) |
+| `feat/messages-read` | `main` | Phase 6 iMessage | nein (nur Fork) |
 | `fix/full-access-usage-keys` | `main` | macOS-14-Keys für EventKit | ja |
 | `fork/local` | `main` | früher Sammelbranch; seit 20.11. ist `main` gleich weit, `fork/local` nicht mehr nötig | nein |
 
@@ -98,7 +99,7 @@ Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` 
 | 3 Kalender & Reminders | #5, #6, #11, #12 | ✅ 20.11.2026 (Branches). #5 und #6 noch live testen, sobald der Kalender-/Reminders-Dialog bestätigt ist. |
 | 4 Abschluss | Tests, README, #9, Version taggen | #9 ✅ 20.11. · alles gepusht ✅ 20.11. · offen: Live-Tests am Mac (Mail verschieben/markieren, Kalender #5, Reminders #6), Version taggen |
 | 5 Linux | siehe unten | Schritte 1–6 ✅ 20.11.2026 (Branch `feat/linux-icloud-backend`, in `main`). Offen: Test auf einem echten Linux-Rechner gegen iCloud. |
-| 6 Messenger | siehe unten | Recherche ✅ 27.11.2026 (Empfehlung unten), wartet auf Entscheid des Besitzers |
+| 6 Messenger | siehe unten | Recherche ✅ 27.11. · iMessage lesend ✅ 27.11. (Branch `feat/messages-read`, Live-Test offen) · Matrix wartet auf Entscheid zu den Bridges |
 
 Hinweis: Phase 1 muss vor den anderen laufen. Fällt sie später, verschieben sich die übrigen.
 
@@ -189,4 +190,15 @@ Stand GitHub-API am 27.11.2026. Alle MCP-Kandidaten sind junge Ein-Personen-Proj
 1. **Matrix:** `mcp-matrix-ro` (Apache-2.0, Lesen im Code erzwungen). Voraussetzung: Der Besitzer klärt, ob die mautrix-Bridges auf der Synapse laufen dürfen (siehe oben). Bis dahin nichts einrichten.
 2. **iMessage:** Entscheid des Besitzers zwischen (a) `anipottsbuilds/imessage-mcp` nach Code-Review, gepinnt, mit Festplattenvollzugriff für die Claude-App, oder (b) einem schmalen Orchard-Eigenbau, nur lesend, mit der Freigabe nur für `AppleBridge.app`. Empfehlung (b), weil die Freigabe enger ist und es keine fremde npm-Abhängigkeit braucht. Das widerspricht allerdings dem Grundsatz «zuerst bestehende Lösungen», darum entscheidet der Besitzer.
 
-Nächster Schritt: Entscheid des Besitzers zu iMessage (a/b) und zu den Bridges auf der Synapse.
+Entscheid 27.11.2026: **iMessage als Orchard-Eigenbau (b)**, dabei von (a) lernen.
+
+### iMessage-Umsetzung ✅ 27.11.2026 (Branch `feat/messages-read`)
+
+- Tools `messages_list_chats`, `messages_read_chat`, `messages_search`, nur lesend: SQLite `SQLITE_OPEN_READONLY` + `query_only`, kein Tool sendet oder markiert. Läuft immer über `AppleBridge.app` (`preferApp`), Festplattenvollzugriff also nur für die Bridge.
+- Übernommen aus anipottsbuilds/imessage-mcp (MIT): Aufbau von `attributedBody` (typedstream, zwei Root-Präfixe, Längen-Codierung), begrenzter Leser ohne Objekt-Instanzierung, Pflichtspalten prüfen statt Schema annehmen, Datum in Sekunden oder Nanosekunden ab 2001, `￼` als Anhang-Platzhalter, `busy_timeout`, klare Meldung bei fehlendem Vollzugriff.
+- Eigene Entscheide: Tapbacks und Gruppen-Ereignisse ausgeblendet; Anhänge nur Name + Typ, nie Pfade; Kontaktnamen nur, wenn der Kontaktzugriff schon erteilt ist (nie nachfragen); Suche dekodiert höchstens die neuesten 20 000 Nachrichten im Fenster und meldet sonst `partial`.
+- Tests mit synthetischer `chat.db` (Blobs von Apples `NSArchiver`, also gegen Foundation geprüft), keine echten Chats im Repo. Datei bleibt nach allen Aufrufen bitgleich.
+- **Offen:** Live-Test mit der echten `chat.db`. Dafür muss der Besitzer `AppleBridge.app` den Festplattenvollzugriff geben (Systemeinstellungen > Datenschutz & Sicherheit > Festplattenvollzugriff > +). Achtung: Die Claude-Konfiguration nutzt heute noch die globale npm-Installation (Phase 1 offen), deren `AppleBridge.app` liegt an einem anderen Pfad als der lokale Build. Die Fehlermeldung nennt den genauen Pfad.
+- Nicht übernommen (bewusst): Volltext-Index/Cache, Datenschutz-Modi, Bilder ausliefern, Änderungs-Feed, Bearbeitungshistorie. Bei Bedarf später.
+
+Nächster Schritt: Live-Test iMessage; Entscheid des Besitzers zu den Bridges auf der Synapse (Matrix).

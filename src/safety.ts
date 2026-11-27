@@ -42,6 +42,23 @@ export const OPERATION_PROFILES = {
     queueTimeoutMs: 1_000,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
   },
+  messagesRead: {
+    // Reason: chat.db needs Full Disk Access, granted to AppleBridge.app only.
+    name: "messages.read",
+    lane: "messages",
+    timeoutMs: 20_000,
+    queueTimeoutMs: 1_000,
+    maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+    preferApp: true,
+  },
+  messagesSearch: {
+    name: "messages.search",
+    lane: "messages",
+    timeoutMs: 30_000,
+    queueTimeoutMs: 1_000,
+    maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+    preferApp: true,
+  },
   contactsRead: {
     name: "contacts.read",
     lane: "contacts",
