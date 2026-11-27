@@ -94,6 +94,10 @@ extension ContactsBridge {
 
     /// Rewrite national numbers (0…, 00…, +41 (0)…) as +<country> …. Without
     /// `apply` only the planned changes are returned.
+    /// Seconds of a normalize call after which no more contacts go through
+    /// the Contacts app (bridge timeout is 60 s).
+    private static let fallbackBudget: TimeInterval = 40
+
     static func normalizePhones(countryCode: String, groupId: String?, contactIds: [String], apply: Bool) async {
         guard await requestAccess() else { return JSONOutput.error(deniedMessage) }
         let code = countryCode.filter(\.isNumber)
@@ -124,7 +128,9 @@ extension ContactsBridge {
         var pending: [(contact: CNMutableContact, changes: [[String: String]])] = []
         var saved = 0
         var failed: [[String: Any]] = []
+        var viaContactsApp: [[String: Any]] = []
         var truncated = false
+        let started = Date()
         // Reason: save in batches of 50; when a batch fails (seen live 27.11.:
         // Cocoa error 134092 for a whole batch), save its contacts one by one
         // so the others still get saved and the failing ones are named.
@@ -145,8 +151,23 @@ extension ContactsBridge {
                     // Reason: a contact with a note fails with Cocoa error
                     // 134092 (the save faults in the note, which needs a
                     // restricted entitlement). The Contacts app can save it.
+                    // Reason: about 7 s per contact; stop before the 60 s
+                    // bridge timeout so the caller gets a result.
+                    if Date().timeIntervalSince(started) > fallbackBudget {
+                        failed.append([
+                            "contactId": contact.identifier,
+                            "error": "Not tried: time budget used up. Call again with the remaining IDs; saved contacts are already done.",
+                            "code": "timeBudget",
+                        ])
+                        continue
+                    }
                     if setPhonesViaContactsApp(contactId: contact.identifier, changes: changes) {
                         saved += 1
+                        // The Contacts app cannot keep an empty label; it saves "Phone".
+                        let emptyLabels = contact.phoneNumbers.filter { entry in
+                            (entry.label ?? "").isEmpty && changes.contains { $0["to"] == entry.value.stringValue }
+                        }.count
+                        viaContactsApp.append(["contactId": contact.identifier, "emptyLabelsNowPhone": emptyLabels])
                         continue
                     }
                     failed.append([
@@ -189,6 +210,7 @@ extension ContactsBridge {
         if apply {
             result["saved"] = saved
             result["failed"] = failed
+            result["viaContactsApp"] = viaContactsApp
         }
         if truncated { result["hint"] = "Only the first \(maxNormalizeChanges) contacts were handled. Run again for the rest." }
         JSONOutput.success(result)
