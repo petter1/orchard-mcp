@@ -20,6 +20,7 @@
 - **Linux backend (icloud-mcp)**: on Linux, Orchard registers Calendar, Contacts, and Mail tools (21, same names as on macOS) and serves them from iCloud through an `icloud-mcp` child process (`ICLOUD_MCP_BIN`). Only `ICLOUD_*` variables are forwarded; credentials stay with icloud-mcp. iCloud objects get opaque Orchard ids; calls run through new `icloud*` safety profiles; recurring changes, batch moves, and flag updates keep the macOS guardrails (flag updates pass the current MODSEQ). `package.json` now allows `linux`; `postinstall` skips the Swift bridge there. See README, section Linux.
 
 ### Fixed
+- `contacts.normalize_phones` with `apply` stopped at the first failing batch of 50 and saved nothing from it. A failing batch is now saved contact by contact; the result lists `saved` and `failed` with the error code per contact.
 - `contacts.remove_from_group` removed nothing although Contacts saved without error. When the membership stays, it now removes through the Contacts app (needs the Automation grant for Contacts) and reports what still failed.
 - Messages tests no longer read the real address book when they run against a synthetic database.
 - **`mail_save_attachment` without `path` always failed.** The default directory `/tmp/orchard-mcp-attachments` lies outside the home directory, which the bridge refuses. The default is now `~/Downloads`.

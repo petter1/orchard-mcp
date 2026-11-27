@@ -121,10 +121,35 @@ extension ContactsBridge {
         }
 
         var planned: [[String: Any]] = []
-        var request = CNSaveRequest()
-        var pendingSaves = 0
+        var pending: [CNMutableContact] = []
         var saved = 0
+        var failed: [[String: Any]] = []
         var truncated = false
+        // Reason: save in batches of 50; when a batch fails (seen live 27.11.:
+        // Cocoa error 134092 for a whole batch), save its contacts one by one
+        // so the others still get saved and the failing ones are named.
+        func flush() {
+            guard !pending.isEmpty else { return }
+            defer { pending = [] }
+            let batch = CNSaveRequest()
+            pending.forEach { batch.update($0) }
+            if (try? store.execute(batch)) != nil { saved += pending.count; return }
+            for contact in pending {
+                let single = CNSaveRequest()
+                single.update(contact)
+                do {
+                    try store.execute(single)
+                    saved += 1
+                } catch {
+                    let ns = error as NSError
+                    failed.append([
+                        "contactId": contact.identifier,
+                        "error": ns.localizedDescription,
+                        "code": "\(ns.domain) \(ns.code)",
+                    ])
+                }
+            }
+        }
         for contact in contacts {
             var rewritten = contact.phoneNumbers
             var changes: [[String: String]] = []
@@ -142,25 +167,10 @@ extension ContactsBridge {
             ])
             guard apply, let mutable = contact.mutableCopy() as? CNMutableContact else { continue }
             mutable.phoneNumbers = rewritten
-            request.update(mutable)
-            pendingSaves += 1
-            // Reason: save in small batches so one failing contact does not
-            // leave a long run unsaved.
-            if pendingSaves == 50 {
-                do { try store.execute(request) } catch {
-                    return JSONOutput.error("Saved \(saved) contacts, then failed: \(error.localizedDescription)")
-                }
-                saved += pendingSaves
-                pendingSaves = 0
-                request = CNSaveRequest()
-            }
+            pending.append(mutable)
+            if pending.count == 50 { flush() }
         }
-        if apply && pendingSaves > 0 {
-            do { try store.execute(request) } catch {
-                return JSONOutput.error("Saved \(saved) contacts, then failed: \(error.localizedDescription)")
-            }
-            saved += pendingSaves
-        }
+        if apply { flush() }
         var result: [String: Any] = [
             "applied": apply,
             "countryCode": "+" + code,
@@ -169,7 +179,10 @@ extension ContactsBridge {
             "planned": planned,
             "truncated": truncated,
         ]
-        if apply { result["saved"] = saved }
+        if apply {
+            result["saved"] = saved
+            result["failed"] = failed
+        }
         if truncated { result["hint"] = "Only the first \(maxNormalizeChanges) contacts were handled. Run again for the rest." }
         JSONOutput.success(result)
     }
