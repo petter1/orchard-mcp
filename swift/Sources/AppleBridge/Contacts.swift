@@ -2,7 +2,7 @@ import Contacts
 import Foundation
 
 enum ContactsBridge {
-    private static let store = CNContactStore()
+    static let store = CNContactStore()
     private static let maxPhoneSubstringContactsScanned = 5_000
 
     static func requestAccess() async -> Bool {
@@ -24,7 +24,7 @@ enum ContactsBridge {
 
     // Reason: CNContactNoteKey requires a restricted entitlement since macOS 11
     // and is deliberately omitted here — requesting it would fail the fetch.
-    private static var defaultKeys: [CNKeyDescriptor] {
+    static var defaultKeys: [CNKeyDescriptor] {
         let stringKeys: [CNKeyDescriptor] = [
             CNContactIdentifierKey,
             CNContactGivenNameKey,
@@ -33,6 +33,7 @@ enum ContactsBridge {
             CNContactNicknameKey,
             CNContactOrganizationNameKey,
             CNContactJobTitleKey,
+            CNContactDepartmentNameKey,
             CNContactEmailAddressesKey,
             CNContactPhoneNumbersKey,
             CNContactPostalAddressesKey,
@@ -98,7 +99,9 @@ enum ContactsBridge {
                 withIdentifier: id,
                 keysToFetch: defaultKeys
             )
-            JSONOutput.success(fullDetail(for: contact))
+            var detail = fullDetail(for: contact)
+            detail["groups"] = groups(containing: contact.identifier)
+            JSONOutput.success(detail)
         } catch {
             JSONOutput.error("Contact not found: \(id)")
         }
@@ -185,7 +188,7 @@ enum ContactsBridge {
 
     // MARK: - Shaping
 
-    private static func summary(for c: CNContact) -> [String: Any] {
+    static func summary(for c: CNContact) -> [String: Any] {
         [
             "id": c.identifier,
             "name": CNContactFormatter.string(from: c, style: .fullName) ?? "",
@@ -195,13 +198,14 @@ enum ContactsBridge {
         ]
     }
 
-    private static func fullDetail(for c: CNContact) -> [String: Any] {
+    static func fullDetail(for c: CNContact) -> [String: Any] {
         var dict = summary(for: c)
         dict["givenName"] = c.givenName
         dict["middleName"] = c.middleName
         dict["familyName"] = c.familyName
         dict["nickname"] = c.nickname
         dict["jobTitle"] = c.jobTitle
+        dict["department"] = c.departmentName
         dict["emails"] = c.emailAddresses.map { labeled($0.label, $0.value as String) }
         dict["phones"] = c.phoneNumbers.map { labeled($0.label, $0.value.stringValue) }
         dict["addresses"] = c.postalAddresses.map { postalDict($0) }

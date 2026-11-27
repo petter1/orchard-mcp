@@ -187,7 +187,7 @@ enum MessagesBridge {
             try? CNContactStore().enumerateContacts(with: request) { contact, _ in
                 guard let name = CNContactFormatter.string(from: contact, style: .fullName), !name.isEmpty else { return }
                 for phone in contact.phoneNumbers {
-                    self.add(Names.phoneKey(phone.value.stringValue), name, to: &self.phones)
+                    self.add(PhoneNumbers.key(phone.value.stringValue), name, to: &self.phones)
                 }
                 for email in contact.emailAddresses {
                     self.add((email.value as String).lowercased(), name, to: &self.emails)
@@ -206,18 +206,10 @@ enum MessagesBridge {
             }
         }
 
-        /// Last nine digits, so national (079 …) and international (+41 79 …)
-        /// forms meet. Shorter numbers (short codes) must match in full.
-        static func phoneKey(_ value: String) -> String? {
-            let digits = value.filter(\.isNumber)
-            guard digits.count >= 3 else { return nil }
-            return digits.count > 9 ? String(digits.suffix(9)) : digits
-        }
-
         func name(for handle: String) -> String? {
             guard !handle.isEmpty else { return nil }
             if handle.contains("@") { return emails[handle.lowercased()] }
-            return Names.phoneKey(handle).flatMap { phones[$0] }
+            return PhoneNumbers.key(handle).flatMap { phones[$0] }
         }
     }
 

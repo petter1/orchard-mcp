@@ -91,6 +91,15 @@ const EXPECTED_TOOLS = [
   "contacts_list_groups",
   "contacts_search",
   "contacts_read_contact",
+  "contacts_create_contact",
+  "contacts_update_contact",
+  "contacts_normalize_phones",
+  "contacts_list_group_members",
+  "contacts_create_group",
+  "contacts_rename_group",
+  "contacts_delete_group",
+  "contacts_add_to_group",
+  "contacts_remove_from_group",
   // Messages (3, read-only)
   "messages_list_chats",
   "messages_read_chat",
@@ -104,10 +113,10 @@ describe("tool registration", () => {
     server = createOrchardServer({ platform: "darwin" });
   });
 
-  it("registers exactly 78 tools", () => {
+  it("registers exactly 87 tools", () => {
     const tools = (server as any)._registeredTools as Record<string, unknown>;
     const names = Object.keys(tools);
-    assert.equal(names.length, 78, `Expected 78 tools, got ${names.length}: ${names.join(", ")}`);
+    assert.equal(names.length, 87, `Expected 87 tools, got ${names.length}: ${names.join(", ")}`);
   });
 
   it("uses Claude Desktop Chat-compatible tool names", () => {

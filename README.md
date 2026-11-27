@@ -51,7 +51,7 @@ Calendars"), triggered automatically on first use or during setup.
 
 ## Status
 
-Current release: 78 tools across Calendar, Mail, Reminders, Files, System, Numbers,
+Current release: 87 tools across Calendar, Mail, Reminders, Files, System, Numbers,
 Pages, Keynote, Notes, Contacts, and Messages. See [CHANGELOG.md](CHANGELOG.md) for release
 history.
 
@@ -295,7 +295,18 @@ Tool names use underscores for Claude Desktop Chat compatibility.
 
 - `contacts_list_groups` - List contact groups
 - `contacts_search` - Search contacts
-- `contacts_read_contact` - Read full contact details by ID
+- `contacts_read_contact` - Read full contact details by ID, including its groups
+- `contacts_create_contact` - Create a contact, optionally in groups
+- `contacts_update_contact` - Change fields; phones, emails, and URLs are added or removed one by one; returns previous values
+- `contacts_normalize_phones` - Rewrite national numbers as `+41 …` (preview unless `apply: true`)
+- `contacts_list_group_members` - List the contacts in a group
+- `contacts_create_group` / `contacts_rename_group` - Groups as categories or pipeline stages
+- `contacts_delete_group` - Delete a group; refuses one with members unless `force` (contacts stay)
+- `contacts_add_to_group` / `contacts_remove_from_group` - Change membership of up to 100 contacts
+
+Contacts can be created and edited but not deleted, and notes cannot be read
+or written (restricted Apple entitlement). Phone numbers match regardless of
+format (`079 …`, `+41 79 …`, `0041 79 …`).
 
 ### Messages (read-only)
 - `messages_list_chats` - Conversations, most recent first, with participants, unread count, and last-message preview
@@ -393,6 +404,15 @@ apple-bridge notes-read
 apple-bridge contacts-groups
 apple-bridge contacts-search
 apple-bridge contacts-read
+apple-bridge contacts-create
+apple-bridge contacts-update
+apple-bridge contacts-normalize-phones
+apple-bridge contacts-group-create
+apple-bridge contacts-group-rename
+apple-bridge contacts-group-delete
+apple-bridge contacts-group-members
+apple-bridge contacts-group-add
+apple-bridge contacts-group-remove
 apple-bridge messages-chats
 apple-bridge messages-read
 apple-bridge messages-search

@@ -66,6 +66,14 @@ export const OPERATION_PROFILES = {
     queueTimeoutMs: 1_000,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
   },
+  contactsWrite: {
+    name: "contacts.write",
+    lane: "contacts",
+    // Reason: normalize_phones may scan and save every contact in one call.
+    timeoutMs: 60_000,
+    queueTimeoutMs: 1_000,
+    maxOutputBytes: LARGE_OUTPUT_BYTES,
+  },
   fileRead: {
     name: "files.read",
     lane: "files",

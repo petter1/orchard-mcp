@@ -117,6 +117,15 @@ struct AppleBridge: AsyncParsableCommand {
             ContactsListGroups.self,
             ContactsSearchCmd.self,
             ContactsRead.self,
+            ContactsCreate.self,
+            ContactsUpdate.self,
+            ContactsNormalizePhones.self,
+            ContactsGroupCreate.self,
+            ContactsGroupRename.self,
+            ContactsGroupDelete.self,
+            ContactsGroupMembers.self,
+            ContactsGroupAdd.self,
+            ContactsGroupRemove.self,
         ]
     )
 }
@@ -1198,4 +1207,71 @@ struct ContactsRead: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "contacts-read", abstract: "Read a contact's full details by ID.")
     @Option(name: .long, help: "Contact ID (from contacts-search)") var id: String
     func run() async throws { await ContactsBridge.readContact(id: id) }
+}
+
+struct ContactsCreate: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-create", abstract: "Create a contact in the default account.")
+    @Option(name: .long, help: "JSON object with fields (givenName, familyName, organization, addPhones, …)") var changes: String
+    @Option(name: .customLong("group"), help: "Group ID to add the contact to (repeatable)") var groups: [String] = []
+    func run() async throws { await ContactsBridge.createContact(changesJSON: changes, groupIds: groups) }
+}
+
+struct ContactsUpdate: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-update", abstract: "Change fields of a contact; returns the previous values.")
+    @Option(name: .long, help: "Contact ID") var id: String
+    @Option(name: .long, help: "JSON object with the fields to change") var changes: String
+    func run() async throws { await ContactsBridge.updateContact(id: id, changesJSON: changes) }
+}
+
+struct ContactsNormalizePhones: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-normalize-phones", abstract: "Rewrite national phone numbers in international form (preview unless --apply).")
+    @Option(name: .long, help: "Country code for numbers starting with 0 (default 41)") var countryCode: String = "41"
+    @Option(name: .long, help: "Only contacts in this group") var group: String?
+    @Option(name: .customLong("contact"), help: "Only this contact (repeatable)") var contacts: [String] = []
+    @Flag(name: .long, help: "Save the changes; without it only a preview is returned") var apply: Bool = false
+    func run() async throws { await ContactsBridge.normalizePhones(countryCode: countryCode, groupId: group, contactIds: contacts, apply: apply) }
+}
+
+struct ContactsGroupCreate: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-group-create", abstract: "Create a contact group.")
+    @Option(name: .long, help: "Group name") var name: String
+    func run() async throws { await ContactsBridge.createGroup(name: name) }
+}
+
+struct ContactsGroupRename: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-group-rename", abstract: "Rename a contact group.")
+    @Option(name: .long, help: "Group ID") var id: String
+    @Option(name: .long, help: "New name") var name: String
+    func run() async throws { await ContactsBridge.renameGroup(id: id, name: name) }
+}
+
+struct ContactsGroupDelete: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-group-delete", abstract: "Delete a contact group (its contacts stay).")
+    @Option(name: .long, help: "Group ID") var id: String
+    @Flag(name: .long, help: "Delete even if the group has members") var force: Bool = false
+    func run() async throws { await ContactsBridge.deleteGroup(id: id, force: force) }
+}
+
+struct ContactsGroupMembers: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-group-members", abstract: "List the contacts in a group.")
+    @Option(name: .long, help: "Group ID") var id: String
+    @Option(name: .long, help: "Max contacts (1-200, default 50)") var limit: Int = 50
+    @Option(name: .long, help: "Contacts to skip (default 0)") var offset: Int = 0
+    func run() async throws {
+        await ContactsBridge.groupMembers(id: id, limit: min(max(limit, 1), 200), offset: max(offset, 0))
+    }
+}
+
+struct ContactsGroupAdd: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-group-add", abstract: "Add contacts to a group.")
+    @Option(name: .long, help: "Group ID") var id: String
+    @Option(name: .customLong("contact"), help: "Contact ID (repeatable, up to 100)") var contacts: [String]
+    func run() async throws { await ContactsBridge.changeMembership(groupId: id, contactIds: contacts, add: true) }
+}
+
+struct ContactsGroupRemove: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-group-remove", abstract: "Remove contacts from a group (the contacts stay).")
+    @Option(name: .long, help: "Group ID") var id: String
+    @Option(name: .customLong("contact"), help: "Contact ID (repeatable, up to 100)") var contacts: [String]
+    func run() async throws { await ContactsBridge.changeMembership(groupId: id, contactIds: contacts, add: false) }
 }

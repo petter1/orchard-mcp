@@ -31,7 +31,7 @@ MCP Client (stdio JSON-RPC) -> TypeScript Server (Node.js) -> Swift CLI (apple-b
 
 **Bridge layer:** `src/bridge.ts` executes the Swift binary, parses the `{status, data, error}` JSON envelope, and automatically retries via the `.app` bundle on "access denied" errors required for some macOS TCC permissions. `bridgeData(args)` is the convenience wrapper that throws on error.
 
-**Tool modules:** `src/tools/*.ts` each exports a `register*Tools(server)` function. Tools use `server.tool(name, description, zodSchema, asyncHandler)`. Tool names are namespaced: `calendar.*`, `mail.*`, `reminders.*`, `files.*`, `system.*`, `numbers.*`, `pages.*`, `keynote.*`, `notes.*`, `contacts.*`, `messages.*`. 78 tools total.
+**Tool modules:** `src/tools/*.ts` each exports a `register*Tools(server)` function. Tools use `server.tool(name, description, zodSchema, asyncHandler)`. Tool names are namespaced: `calendar.*`, `mail.*`, `reminders.*`, `files.*`, `system.*`, `numbers.*`, `pages.*`, `keynote.*`, `notes.*`, `contacts.*`, `messages.*`. 87 tools total.
 
 **Linux backend:** On Linux, `createOrchardServer()` registers `src/icloud/*.ts` instead: Calendar, Contacts, and Mail under the same tool names (21 tools), served by an `icloud-mcp` child process (`ICLOUD_MCP_BIN`, MCP over stdio). Orchard forwards only `ICLOUD_*` variables and never reads credentials. iCloud objects get opaque Orchard ids (`src/icloud/ids.ts`). Calls go through `runWithOperationProfile` with the `icloud*` profiles. Tests pin `platform: "darwin"` or `"linux"` explicitly.
 

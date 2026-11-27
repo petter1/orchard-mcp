@@ -43,7 +43,7 @@ export function registerContactsTools(server: McpServer): void {
 
   server.tool(
     "contacts.read_contact",
-    "Read full details for a contact by ID (from contacts.search). Includes emails, phones, postal addresses, URLs, birthday, and job info. Note: the 'notes' field on contacts requires a restricted Apple entitlement and is not returned.",
+    "Read full details for a contact by ID (from contacts.search). Includes emails, phones, postal addresses, URLs, birthday, job info, and the groups it belongs to. Note: the 'notes' field on contacts requires a restricted Apple entitlement and is not returned.",
     {
       id: z.string().describe("Contact identifier"),
     },
@@ -57,4 +57,154 @@ export function registerContactsTools(server: McpServer): void {
       };
     }
   );
+
+  const labeled = z.object({
+    value: z.string().min(1),
+    label: z
+      .string()
+      .optional()
+      .describe("mobile, iPhone, main, home, work, other, … or a custom label"),
+  });
+  const fields = {
+    givenName: z.string().optional(),
+    middleName: z.string().optional(),
+    familyName: z.string().optional(),
+    nickname: z.string().optional(),
+    organization: z.string().optional().describe("Company"),
+    department: z.string().optional(),
+    jobTitle: z.string().optional(),
+    birthday: z
+      .string()
+      .regex(/^(\d{4}|-)-\d{2}-\d{2}$|^$/)
+      .optional()
+      .describe("YYYY-MM-DD, --MM-DD without year, or empty string to clear"),
+    addPhones: z.array(labeled).max(20).optional(),
+    addEmails: z.array(labeled).max(20).optional(),
+    addUrls: z.array(labeled).max(20).optional(),
+  };
+  const text = (data: unknown) => ({
+    content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+  });
+  const changesArg = (changes: Record<string, unknown>) =>
+    JSON.stringify(Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)));
+
+  server.tool(
+    "contacts.create_contact",
+    "Create a contact in the default Contacts account (usually iCloud). Needs a given name, family name, or organization. Optionally adds it to groups.",
+    {
+      ...fields,
+      groupIds: z.array(z.string().min(1)).max(20).optional().describe("Group IDs from contacts.list_groups"),
+    },
+    async ({ groupIds, ...changes }) => {
+      const args = ["contacts-create", "--changes", changesArg(changes)];
+      for (const g of groupIds ?? []) args.push("--group", g);
+      return text(await safeBridgeData(args, OPERATION_PROFILES.contactsWrite));
+    }
+  );
+
+  server.tool(
+    "contacts.update_contact",
+    "Change fields of a contact. Only given fields change; an empty string clears a text field. Phones, emails and URLs are added or removed one by one (phones match regardless of format, e.g. 079 … and +41 79 …), never replaced wholesale. Returns the contact and the previous values of every changed field, so a change can be undone by hand. Notes cannot be edited (restricted Apple entitlement).",
+    {
+      id: z.string().min(1).describe("Contact ID (from contacts.search)"),
+      ...fields,
+      removePhones: z.array(z.string().min(1)).max(20).optional().describe("Phone numbers to remove"),
+      removeEmails: z.array(z.string().min(1)).max(20).optional().describe("Email addresses to remove"),
+      removeUrls: z.array(z.string().min(1)).max(20).optional().describe("URLs to remove"),
+    },
+    async ({ id, ...changes }) => {
+      const json = changesArg(changes);
+      if (json === "{}") throw new Error("contacts.update_contact needs at least one field to change.");
+      return text(
+        await safeBridgeData(["contacts-update", "--id", id, "--changes", json], OPERATION_PROFILES.contactsWrite)
+      );
+    }
+  );
+
+  server.tool(
+    "contacts.normalize_phones",
+    "Rewrite national phone numbers in international form: 079 123 45 67 → +41 79 123 45 67, 0049 … → +49 …, +41 (0)79 … → +41 79 …. Numbers without a leading 0 or + stay as they are. A national number of a foreign contact would get the wrong code, so check the preview. Without apply: true it only returns the planned changes; show them to the user and apply only after a yes. Limit to a group or to contact IDs, or leave both out for all contacts (up to 500 changed contacts per call).",
+    {
+      countryCode: z.string().regex(/^\+?\d{1,3}$/).optional().describe("Country code for numbers starting with a single 0 (default 41)"),
+      groupId: z.string().min(1).optional().describe("Only contacts in this group"),
+      contactIds: z.array(z.string().min(1)).max(100).optional().describe("Only these contacts"),
+      apply: z.boolean().optional().describe("Save the changes (default false: preview only)"),
+    },
+    async ({ countryCode, groupId, contactIds, apply }) => {
+      const args = ["contacts-normalize-phones"];
+      if (countryCode) args.push("--country-code", countryCode.replace("+", ""));
+      if (groupId) args.push("--group", groupId);
+      for (const c of contactIds ?? []) args.push("--contact", c);
+      if (apply) args.push("--apply");
+      return text(await safeBridgeData(args, OPERATION_PROFILES.contactsWrite));
+    }
+  );
+
+  server.tool(
+    "contacts.list_group_members",
+    "List the contacts in a group, sorted by name, with paging.",
+    {
+      id: z.string().min(1).describe("Group ID (from contacts.list_groups)"),
+      limit: z.number().int().min(1).max(200).optional().describe("Max contacts (default 50)"),
+      offset: z.number().int().min(0).optional().describe("Contacts to skip (default 0)"),
+    },
+    async ({ id, limit, offset }) => {
+      const args = ["contacts-group-members", "--id", id];
+      if (limit) args.push("--limit", String(limit));
+      if (offset) args.push("--offset", String(offset));
+      return text(await safeBridgeData(args, OPERATION_PROFILES.contactsRead));
+    }
+  );
+
+  server.tool(
+    "contacts.create_group",
+    "Create a contact group, e.g. as a category or pipeline stage (Customers, Leads, Suppliers). Group names must be unique.",
+    { name: z.string().min(1).max(200).describe("Group name") },
+    async ({ name }) =>
+      text(await safeBridgeData(["contacts-group-create", "--name", name], OPERATION_PROFILES.contactsWrite))
+  );
+
+  server.tool(
+    "contacts.rename_group",
+    "Rename a contact group. Returns the previous name.",
+    {
+      id: z.string().min(1).describe("Group ID (from contacts.list_groups)"),
+      name: z.string().min(1).max(200).describe("New name"),
+    },
+    async ({ id, name }) =>
+      text(await safeBridgeData(["contacts-group-rename", "--id", id, "--name", name], OPERATION_PROFILES.contactsWrite))
+  );
+
+  server.tool(
+    "contacts.delete_group",
+    "Delete a contact group. The contacts themselves stay. Fails if the group has members unless force is true; ask the user before forcing. Returns the former member IDs.",
+    {
+      id: z.string().min(1).describe("Group ID (from contacts.list_groups)"),
+      force: z.boolean().optional().describe("Delete even if the group has members (default false)"),
+    },
+    async ({ id, force }) => {
+      const args = ["contacts-group-delete", "--id", id];
+      if (force) args.push("--force");
+      return text(await safeBridgeData(args, OPERATION_PROFILES.contactsWrite));
+    }
+  );
+
+  for (const [tool, command, verb] of [
+    ["contacts.add_to_group", "contacts-group-add", "Add 1–100 contacts to a group. Contacts already in it are reported as alreadyMembers. Contacts and group must be in the same account."],
+    ["contacts.remove_from_group", "contacts-group-remove", "Remove 1–100 contacts from a group. The contacts themselves stay."],
+  ] as const) {
+    server.tool(
+      tool,
+      verb,
+      {
+        id: z.string().min(1).describe("Group ID (from contacts.list_groups)"),
+        contactIds: z.array(z.string().min(1)).min(1).max(100).describe("Contact IDs (from contacts.search)"),
+      },
+      async ({ id, contactIds }) => {
+        const args = [command, "--id", id];
+        for (const c of contactIds) args.push("--contact", c);
+        return text(await safeBridgeData(args, OPERATION_PROFILES.contactsWrite));
+      }
+    );
+  }
 }
