@@ -141,6 +141,21 @@ export function registerContactsTools(server: McpServer): void {
   );
 
   server.tool(
+    "contacts.list_contacts",
+    "List all contacts, sorted by name, with paging (summaries: name, organization, emails, phones). For a full pass page through with offset until hasMore is false; use contacts.read_contact for details.",
+    {
+      limit: z.number().int().min(1).max(500).optional().describe("Max contacts (default 100, max 500)"),
+      offset: z.number().int().min(0).optional().describe("Contacts to skip (default 0)"),
+    },
+    async ({ limit, offset }) => {
+      const args = ["contacts-list"];
+      if (limit) args.push("--limit", String(limit));
+      if (offset) args.push("--offset", String(offset));
+      return text(await safeBridgeData(args, OPERATION_PROFILES.contactsRead));
+    }
+  );
+
+  server.tool(
     "contacts.list_group_members",
     "List the contacts in a group, sorted by name, with paging.",
     {

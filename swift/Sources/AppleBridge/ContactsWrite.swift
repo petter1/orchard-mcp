@@ -239,26 +239,33 @@ extension ContactsBridge {
         JSONOutput.success(["deleted": true, "id": id, "name": group.name, "formerMemberIds": members])
     }
 
-    static func groupMembers(id: String, limit: Int, offset: Int) async {
+    /// Contacts sorted by name, a page at a time: all of them, or the members
+    /// of `groupId`.
+    static func listContacts(groupId: String?, limit: Int, offset: Int) async {
         guard await requestAccess() else { return JSONOutput.error(deniedMessage) }
-        let group: CNGroup
-        do { group = try findGroup(id) } catch { return JSONOutput.error(error.localizedDescription) }
+        var group: CNGroup?
+        if let groupId {
+            do { group = try findGroup(groupId) } catch { return JSONOutput.error(error.localizedDescription) }
+        }
         do {
-            let members = try store.unifiedContacts(
-                matching: CNContact.predicateForContactsInGroup(withIdentifier: id),
-                keysToFetch: defaultKeys
-            ).sorted { sortName($0) < sortName($1) }
-            let page = Array(members.dropFirst(offset).prefix(limit))
-            JSONOutput.success([
-                "group": ["id": id, "name": group.name],
+            var contacts: [CNContact] = []
+            let request = CNContactFetchRequest(keysToFetch: defaultKeys)
+            request.unifyResults = true
+            if let groupId { request.predicate = CNContact.predicateForContactsInGroup(withIdentifier: groupId) }
+            try store.enumerateContacts(with: request) { c, _ in contacts.append(c) }
+            contacts.sort { sortName($0) < sortName($1) }
+            let page = Array(contacts.dropFirst(offset).prefix(limit))
+            var result: [String: Any] = [
                 "contacts": page.map { summary(for: $0) },
-                "total": members.count,
+                "total": contacts.count,
                 "limit": limit,
                 "offset": offset,
-                "hasMore": offset + page.count < members.count,
-            ] as [String: Any])
+                "hasMore": offset + page.count < contacts.count,
+            ]
+            if let group { result["group"] = ["id": group.identifier, "name": group.name] }
+            JSONOutput.success(result)
         } catch {
-            JSONOutput.error("Failed to list group members: \(error.localizedDescription)")
+            JSONOutput.error("Failed to list contacts: \(error.localizedDescription)")
         }
     }
 

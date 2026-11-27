@@ -123,6 +123,7 @@ struct AppleBridge: AsyncParsableCommand {
             ContactsGroupCreate.self,
             ContactsGroupRename.self,
             ContactsGroupDelete.self,
+            ContactsList.self,
             ContactsGroupMembers.self,
             ContactsGroupAdd.self,
             ContactsGroupRemove.self,
@@ -1252,13 +1253,22 @@ struct ContactsGroupDelete: AsyncParsableCommand {
     func run() async throws { await ContactsBridge.deleteGroup(id: id, force: force) }
 }
 
+struct ContactsList: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-list", abstract: "List all contacts sorted by name, with paging.")
+    @Option(name: .long, help: "Max contacts (1-500, default 100)") var limit: Int = 100
+    @Option(name: .long, help: "Contacts to skip (default 0)") var offset: Int = 0
+    func run() async throws {
+        await ContactsBridge.listContacts(groupId: nil, limit: min(max(limit, 1), 500), offset: max(offset, 0))
+    }
+}
+
 struct ContactsGroupMembers: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "contacts-group-members", abstract: "List the contacts in a group.")
     @Option(name: .long, help: "Group ID") var id: String
     @Option(name: .long, help: "Max contacts (1-200, default 50)") var limit: Int = 50
     @Option(name: .long, help: "Contacts to skip (default 0)") var offset: Int = 0
     func run() async throws {
-        await ContactsBridge.groupMembers(id: id, limit: min(max(limit, 1), 200), offset: max(offset, 0))
+        await ContactsBridge.listContacts(groupId: id, limit: min(max(limit, 1), 200), offset: max(offset, 0))
     }
 }
 
