@@ -273,37 +273,49 @@ extension ContactsBridge {
         let group: CNGroup
         do { group = try findGroup(groupId) } catch { return JSONOutput.error(error.localizedDescription) }
         let current = Set((try? memberIds(of: groupId)) ?? [])
-        let found: [CNContact]
+        // Reason: removeMember with a unified contact saved without error but
+        // left the membership in place (seen live 27.11.). Use the stored
+        // cards behind each ID and check the result after saving.
+        var cards: [String: [CNContact]] = [:]
+        let fetch = CNContactFetchRequest(keysToFetch: [CNContactIdentifierKey as CNKeyDescriptor])
+        fetch.predicate = CNContact.predicateForContacts(withIdentifiers: ids)
+        fetch.unifyResults = false
         do {
-            found = try store.unifiedContacts(
-                matching: CNContact.predicateForContacts(withIdentifiers: ids),
-                keysToFetch: [CNContactIdentifierKey as CNKeyDescriptor]
-            )
+            try store.enumerateContacts(with: fetch) { c, _ in cards[c.identifier, default: []].append(c) }
         } catch {
             return JSONOutput.error("Failed to read contacts: \(error.localizedDescription)")
         }
-        let byId = Dictionary(found.map { ($0.identifier, $0) }, uniquingKeysWith: { a, _ in a })
-        var changed: [String] = [], unchanged: [String] = [], notFound: [String] = []
+        var requested: [String] = [], unchanged: [String] = [], notFound: [String] = []
         let request = CNSaveRequest()
         for id in ids {
-            guard let contact = byId[id] else { notFound.append(id); continue }
+            guard let found = cards[id], !found.isEmpty else { notFound.append(id); continue }
             if add == current.contains(id) { unchanged.append(id); continue }
-            if add { request.addMember(contact, to: group) } else { request.removeMember(contact, from: group) }
-            changed.append(id)
+            for card in found {
+                if add { request.addMember(card, to: group) } else { request.removeMember(card, from: group) }
+            }
+            requested.append(id)
         }
-        if !changed.isEmpty {
+        if !requested.isEmpty {
             do {
                 try store.execute(request)
             } catch {
                 return JSONOutput.error("Failed to change group members (contacts and group must be in the same account): \(error.localizedDescription)")
             }
         }
-        JSONOutput.success([
+        let after = Set((try? memberIds(of: groupId)) ?? [])
+        let done = requested.filter { after.contains($0) == add }
+        let failed = requested.filter { after.contains($0) != add }
+        var result: [String: Any] = [
             "group": ["id": groupId, "name": group.name],
-            add ? "added" : "removed": changed,
+            add ? "added" : "removed": done,
             add ? "alreadyMembers" : "notMembers": unchanged,
             "notFound": notFound,
-        ] as [String: Any])
+        ]
+        if !failed.isEmpty {
+            result["failed"] = failed
+            result["hint"] = "Contacts saved the change but the membership did not follow. Change it in the Contacts app."
+        }
+        JSONOutput.success(result)
     }
 
     /// Groups that contain `contactId`, for contacts-read.

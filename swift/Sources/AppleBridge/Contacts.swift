@@ -210,7 +210,11 @@ enum ContactsBridge {
         dict["phones"] = c.phoneNumbers.map { labeled($0.label, $0.value.stringValue) }
         dict["addresses"] = c.postalAddresses.map { postalDict($0) }
         dict["urls"] = c.urlAddresses.map { labeled($0.label, $0.value as String) }
-        if let bday = c.birthday, let date = Calendar(identifier: .gregorian).date(from: bday) {
+        if let bday = c.birthday, bday.year == nil || bday.year == NSDateComponentUndefined,
+           let month = bday.month, let day = bday.day {
+            // Reason: a birthday without year printed as 0001-MM-DD.
+            dict["birthday"] = String(format: "--%02d-%02d", month, day)
+        } else if let bday = c.birthday, let date = Calendar(identifier: .gregorian).date(from: bday) {
             // Reason: a birthday is a calendar day; a GMT timestamp showed it a day early.
             dict["birthday"] = isoDay(date)
         }
