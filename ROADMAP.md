@@ -96,7 +96,7 @@ Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` 
 
 | Phase | Inhalt | Status |
 |---|---|---|
-| 1 Setup | Fork ✅ 13.11. · Build + Tests auf dem Mac ✅ 20.11. (153/153) · Bugs #8 und #10 ✅ 20.11. (Branches, nicht gepusht) · Claude-Code-Config (user scope in `~/.claude.json`) zeigt auf den lokalen Build ✅ 27.11. (88 Tools über MCP geprüft) · offen: Claude Desktop (normale Chats), dort fehlt der Orchard-Eintrag in `claude_desktop_config.json` ganz | grösstenteils erledigt 27.11.2026 |
+| 1 Setup | Fork ✅ 13.11. · Build + Tests auf dem Mac ✅ 20.11. (153/153) · Bugs #8 und #10 ✅ 20.11. (Branches, nicht gepusht) · Claude-Code-Config (user scope in `~/.claude.json`) zeigt auf den lokalen Build ✅ 27.11. (88 Tools über MCP geprüft) · Claude Desktop (normale Chats): Eintrag `orchard` in `claude_desktop_config.json` auf denselben Build ✅ 27.11., wirkt nach Neustart der App | ✅ 27.11.2026 |
 | 2a Mail | #1, #2 | ✅ 20.11.2026 (Branch, live nur ohne echte Verschiebung getestet) |
 | 2b Mail | #3, #4, #7 | ✅ 20.11.2026 (Branches) |
 | 2c Mail | #14, #15, #16, #17 | ✅ 27.11.2026 (offen nur: mehrere Mails in ein PDF) |
