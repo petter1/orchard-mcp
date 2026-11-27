@@ -14,7 +14,8 @@ enum PhoneNumbers {
 
     /// International form of `value`, or nil when it already is one or the
     /// shape is unclear. "0…" gets the country code, "00…" becomes "+…",
-    /// "+41 (0)79 …" loses the "(0)". Numbers without a leading 0 or + (short
+    /// "+41 (0)79 …" loses the "(0)", a bare "+41791234567" block gets
+    /// grouped when `format` knows its shape. Numbers without a leading 0 or + (short
     /// codes, local numbers without area code) stay as they are.
     static func international(_ value: String, countryCode: String) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -27,7 +28,9 @@ enum PhoneNumbers {
 
         let full: String
         if cleaned.hasPrefix("+") {
-            guard hadTrunkMarker else { return nil }
+            // Already international: only "+41 (0)79 …" or a bare "+digits"
+            // block changes. Values with the user's own spacing stay.
+            guard hadTrunkMarker || cleaned.dropFirst().allSatisfy(\.isNumber) else { return nil }
             full = digits
         } else if digits.hasPrefix("00") {
             full = String(digits.dropFirst(2))
