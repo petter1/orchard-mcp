@@ -104,7 +104,7 @@ export function registerContactsTools(server: McpServer): void {
 
   server.tool(
     "contacts.update_contact",
-    "Change fields of a contact. Only given fields change; an empty string clears a text field. Phones, emails and URLs are added or removed one by one (phones match regardless of format, e.g. 079 … and +41 79 …), never replaced wholesale. Returns the contact and the previous values of every changed field, so a change can be undone by hand. Notes cannot be edited (restricted Apple entitlement).",
+    "Change fields of a contact. Only given fields change; an empty string clears a text field. Phones, emails and URLs are added or removed one by one (phones match regardless of format, e.g. 079 … and +41 79 …), never replaced wholesale. Returns the contact and the previous values of every changed field, so a change can be undone by hand. Notes cannot be edited (restricted Apple entitlement). A contact with a note is saved through the Contacts app instead (a few seconds, viaContactsApp: true) and read back to check every field.",
     {
       id: z.string().min(1).describe("Contact ID (from contacts.search)"),
       ...fields,

@@ -77,19 +77,90 @@ extension ContactsBridge {
 
         let request = CNSaveRequest()
         request.update(contact)
+        var viaContactsApp = false
         do {
             try store.execute(request)
         } catch {
-            return JSONOutput.error("Failed to update contact: \(error.localizedDescription)")
+            // Reason: a contact with a note fails with Cocoa error 134092 (see
+            // saveUpdates); the Contacts app can save it.
+            let ns = error as NSError
+            if let reason = updateViaContactsApp(existing: existing, changed: contact) {
+                return JSONOutput.error("Failed to update contact: \(ns.localizedDescription) (\(ns.domain) \(ns.code)); Contacts app: \(reason)")
+            }
+            viaContactsApp = true
         }
         let after = fullDetail(for: contact)
         // Reason: the previous values let the caller undo the change by hand;
         // Contacts has no undo for framework writes.
         var previous: [String: Any] = [:]
-        for (key, value) in before where key != "id" {
-            if !isEqual(value, after[key]) { previous[key] = value }
+        // Reason: a field can be new (birthday set on a contact without one),
+        // so look at the keys of both sides; "" marks a field that was empty.
+        for key in Set(before.keys).union(after.keys) where key != "id" {
+            if !isEqual(before[key], after[key]) { previous[key] = before[key] ?? "" }
         }
-        JSONOutput.success(["contact": after, "previous": previous, "changedFields": previous.keys.sorted()])
+        JSONOutput.success(["contact": after, "previous": previous, "changedFields": previous.keys.sorted(),
+                            "viaContactsApp": viaContactsApp])
+    }
+
+    /// Write the difference between `existing` and `changed` through the
+    /// Contacts app, then read the contact back. Nil when the stored contact
+    /// matches `changed` in every field update_contact can touch, else why not.
+    private static func updateViaContactsApp(existing: CNContact, changed: CNMutableContact) -> String? {
+        let id = existing.identifier
+        let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-")
+        guard id.unicodeScalars.allSatisfy(safe.contains) else { return "unexpected contact ID" }
+        let lit = appleScriptLiteral
+        var lines: [String] = []
+        let texts: [(String, String, String)] = [
+            ("first name", existing.givenName, changed.givenName),
+            ("middle name", existing.middleName, changed.middleName),
+            ("last name", existing.familyName, changed.familyName),
+            ("nickname", existing.nickname, changed.nickname),
+            ("organization", existing.organizationName, changed.organizationName),
+            ("department", existing.departmentName, changed.departmentName),
+            ("job title", existing.jobTitle, changed.jobTitle),
+        ]
+        for (property, old, new) in texts where old != new {
+            lines.append("set \(property) of p to \(lit(new))")
+        }
+        if existing.birthday != changed.birthday {
+            if let b = changed.birthday, let month = b.month, let day = b.day {
+                // Reason: the Contacts app stores a birthday without year as 1604.
+                let year = (b.year == nil || b.year == NSDateComponentUndefined) ? 1604 : b.year!
+                lines += ["set d to current date", "set day of d to 1", "set year of d to \(year)",
+                          "set month of d to \(month)", "set day of d to \(day)", "set time of d to 43200",
+                          "set birth date of p to d"]
+            } else {
+                lines.append("delete birth date of p")
+            }
+        }
+        func diff<T>(_ kind: String, _ old: [CNLabeledValue<T>], _ new: [CNLabeledValue<T>], _ text: (T) -> String) {
+            let oldIds = Set(old.map(\.identifier)), newIds = Set(new.map(\.identifier))
+            for entry in old where !newIds.contains(entry.identifier) {
+                lines.append("delete (every \(kind) of p whose value is \(lit(text(entry.value))))")
+            }
+            for entry in new where !oldIds.contains(entry.identifier) {
+                lines.append("make new \(kind) at end of \(kind)s of p with properties {label:\(lit(entry.label ?? "")), value:\(lit(text(entry.value)))}")
+            }
+        }
+        diff("phone", existing.phoneNumbers, changed.phoneNumbers) { $0.stringValue }
+        diff("email", existing.emailAddresses, changed.emailAddresses) { $0 as String }
+        diff("url", existing.urlAddresses, changed.urlAddresses) { $0 as String }
+        guard !lines.isEmpty else { return "nothing to change" }
+        let script = """
+        tell application "Contacts"
+        set p to person id "\(id)"
+        \(lines.joined(separator: "\n"))
+        save
+        end tell
+        """
+        guard let result = OsascriptRunner.runRaw(script: script, timeout: 40) else { return "osascript did not start" }
+        if result.timedOut { return "timed out" }
+        if result.status != 0 { return result.stderr.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let stored = try? store.unifiedContact(withIdentifier: id, keysToFetch: defaultKeys) else { return "contact not readable afterwards" }
+        let want = fullDetail(for: changed), have = fullDetail(for: stored)
+        let differing = want.keys.filter { !isEqual(want[$0], have[$0]) }.sorted()
+        return differing.isEmpty ? nil : "saved, but these fields differ afterwards: \(differing.joined(separator: ", "))"
     }
 
     /// Seconds of a call after which no more contacts go through the
