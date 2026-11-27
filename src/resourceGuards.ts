@@ -10,8 +10,12 @@ export function assertIsoDateRangeWithinDays(
     return;
   }
   const days = (end.getTime() - start.getTime()) / 86_400_000;
-  if (days < 0) {
-    throw new Error(`${toolName} requires end to be after start.`);
+  if (days <= 0) {
+    // Reason: the end is exclusive, so start == end is an empty window that
+    // silently returned [] for "events on 2026-11-28" (live test 27.11.).
+    throw new Error(
+      `${toolName} requires end to be after start. The end is exclusive: for one day pass the next day as end (start 2026-11-28, end 2026-11-29).`
+    );
   }
   if (days > maxDays) {
     throw new Error(

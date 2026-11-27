@@ -210,6 +210,7 @@ struct EventFieldOptions: ParsableArguments {
 }
 
 extension CalendarBridge.Span: ExpressibleByArgument {}
+extension CalendarBridge.Recurrence.Frequency: ExpressibleByArgument {}
 
 struct EventCreate: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -222,8 +223,27 @@ struct EventCreate: AsyncParsableCommand {
 
     @OptionGroup var options: EventFieldOptions
 
+    @Option(name: .long, help: "Repeat: daily, weekly, monthly or yearly")
+    var `repeat`: CalendarBridge.Recurrence.Frequency?
+
+    @Option(name: .long, help: "Repeat every N periods (default 1)")
+    var repeatInterval: Int?
+
+    @Option(name: .long, help: "Number of occurrences in total")
+    var repeatCount: Int?
+
+    @Option(name: .long, help: "Last day of the series (ISO 8601)")
+    var repeatUntil: String?
+
     func run() async throws {
-        await CalendarBridge.createEvent(calendarID: calendar, fields: options.fields)
+        let recurrence = `repeat`.map {
+            CalendarBridge.Recurrence(frequency: $0, interval: repeatInterval, count: repeatCount, until: repeatUntil)
+        }
+        if recurrence == nil, repeatInterval != nil || repeatCount != nil || repeatUntil != nil {
+            JSONOutput.error("--repeat-interval, --repeat-count and --repeat-until need --repeat.")
+            return
+        }
+        await CalendarBridge.createEvent(calendarID: calendar, fields: options.fields, recurrence: recurrence)
     }
 }
 

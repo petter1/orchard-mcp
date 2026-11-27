@@ -158,9 +158,59 @@ enum CalendarBridge {
         var url: String?
     }
 
-    /// Create an event. For all-day events, start/end are days and end is the
-    /// last day (inclusive); end may be omitted for a one-day event.
-    static func createEvent(calendarID: String?, fields: EventFields) async {
+    struct Recurrence {
+        enum Frequency: String {
+            case daily, weekly, monthly, yearly
+            var ek: EKRecurrenceFrequency {
+                switch self {
+                case .daily: return .daily
+                case .weekly: return .weekly
+                case .monthly: return .monthly
+                case .yearly: return .yearly
+                }
+            }
+        }
+        var frequency: Frequency
+        var interval: Int?
+        var count: Int?
+        var until: String?
+
+        /// Build the EventKit rule. Reports an error and returns nil on
+        /// invalid input.
+        func rule() -> EKRecurrenceRule? {
+            let interval = self.interval ?? 1
+            guard interval >= 1 else {
+                JSONOutput.error("--repeat-interval must be 1 or more.")
+                return nil
+            }
+            if count != nil && until != nil {
+                JSONOutput.error("Pass either --repeat-count or --repeat-until, not both.")
+                return nil
+            }
+            var end: EKRecurrenceEnd?
+            if let count = count {
+                guard count >= 1 else {
+                    JSONOutput.error("--repeat-count must be 1 or more.")
+                    return nil
+                }
+                end = EKRecurrenceEnd(occurrenceCount: count)
+            } else if let until = until {
+                guard let day = try? DateParsing.parseISO(until) else {
+                    JSONOutput.error("\(DateParseError(input: until))")
+                    return nil
+                }
+                // Reason: callers name the last day; include occurrences on it.
+                let cal = Calendar.current
+                end = EKRecurrenceEnd(end: cal.date(byAdding: .second, value: 86_399, to: cal.startOfDay(for: day))!)
+            }
+            return EKRecurrenceRule(recurrenceWith: frequency.ek, interval: interval, end: end)
+        }
+    }
+
+    /// Create an event, optionally as a series. For all-day events, start/end
+    /// are days and end is the last day (inclusive); end may be omitted for a
+    /// one-day event.
+    static func createEvent(calendarID: String?, fields: EventFields, recurrence: Recurrence? = nil) async {
         guard await requestAccess() else {
             JSONOutput.error("Calendar access denied.")
             return
@@ -194,6 +244,10 @@ enum CalendarBridge {
         let event = EKEvent(eventStore: store)
         event.calendar = calendar
         guard apply(fields, to: event, isNew: true) else { return }
+        if let recurrence = recurrence {
+            guard let rule = recurrence.rule() else { return }
+            event.recurrenceRules = [rule]
+        }
         do {
             try store.save(event, span: .thisEvent, commit: true)
         } catch {
@@ -379,8 +433,8 @@ enum CalendarBridge {
     }
 
     private static func validateRange(start: Date, end: Date, tool: String) -> Bool {
-        guard end >= start else {
-            JSONOutput.error("\(tool) requires end date to be on or after start date.")
+        guard end > start else {
+            JSONOutput.error("\(tool) requires end to be after start. The end is exclusive: for one day pass the next day as end.")
             return false
         }
 

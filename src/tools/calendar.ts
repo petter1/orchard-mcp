@@ -87,6 +87,30 @@ export function eventFieldArgs(fields: EventFields): string[] {
   return args;
 }
 
+export const recurrenceSchema = z
+  .object({
+    frequency: z.enum(["daily", "weekly", "monthly", "yearly"]),
+    interval: z.number().int().min(1).max(99).optional().describe("Every N periods (default 1)"),
+    count: z.number().int().min(1).max(730).optional().describe("Number of occurrences in total"),
+    until: z.string().optional().describe("Last day of the series (ISO 8601 date)"),
+  })
+  .refine((r) => r.count === undefined || r.until === undefined, {
+    message: "Pass either count or until, not both.",
+  })
+  .optional()
+  .describe("Make the event a series, e.g. {frequency: \"daily\", count: 3}. Without count or until it repeats forever.");
+
+export type Recurrence = z.infer<typeof recurrenceSchema>;
+
+export function recurrenceArgs(recurrence: Recurrence): string[] {
+  if (!recurrence) return [];
+  const args = ["--repeat", recurrence.frequency];
+  if (recurrence.interval !== undefined) args.push("--repeat-interval", String(recurrence.interval));
+  if (recurrence.count !== undefined) args.push("--repeat-count", String(recurrence.count));
+  if (recurrence.until !== undefined) args.push("--repeat-until", recurrence.until);
+  return args;
+}
+
 function occurrenceArgs(occurrenceStart?: string, span?: string): string[] {
   const args: string[] = [];
   if (occurrenceStart) args.push("--occurrence-start", occurrenceStart);
@@ -203,17 +227,18 @@ export function registerCalendarTools(server: McpServer): void {
 
   server.tool(
     "calendar.create_event",
-    "Create a calendar event (EventKit). Uses the default calendar unless calendarId is given. Returns the new event including its id.",
+    "Create a calendar event (EventKit), optionally as a series (recurrence). Uses the default calendar unless calendarId is given. Returns the new event including its id.",
     {
       calendarId: z.string().optional().describe("Calendar ID from calendar.list_calendars (default: default calendar for new events)"),
       ...eventFieldSchema,
       title: z.string().min(1).describe("Event title"),
       start: eventFieldSchema.start.unwrap(),
+      recurrence: recurrenceSchema,
     },
-    async ({ calendarId, ...fields }) => {
+    async ({ calendarId, recurrence, ...fields }) => {
       const args = ["event-create"];
       if (calendarId) args.push("--calendar", calendarId);
-      args.push(...eventFieldArgs(fields));
+      args.push(...eventFieldArgs(fields), ...recurrenceArgs(recurrence));
       const data = await safeBridgeData(args, OPERATION_PROFILES.calendarWrite);
       return {
         content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
