@@ -90,13 +90,13 @@ Orchard im Fork verbessern und lokal nutzen (kein aktives Upstreaming, Entscheid
 
 Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` direkt auf `upstream/main` (eigene Commits per Cherry-Pick, ohne `ROADMAP.md` und Fork-Zeile in `AGENTS.md`). Alle `pr/*` ohne Konflikte, Typecheck sauber, Tests grün (153 + neue Tests). `pr/feat/mail-list-messages`, `pr/feat/calendar-write` und `pr/feat/reminders-update` bauen auf `pr/fix/local-time-dates`. Gepusht, aber kein Upstream-PR durch Claude. Jeder Branch hat einen eigenen `## [Unreleased]`-Block im `CHANGELOG.md` und eigene Tool-Zahlen in README/AGENTS/CONTRIBUTING. Beim Zusammenführen gibt es dort einfache Konflikte.
 
-**Achtung Berechtigungen:** Jeder Neu-Build signiert `AppleBridge.app` ad hoc neu. macOS fragt dann Kalender, Reminders und Kontakte erneut ab, auch für die global installierte Version (gleiche Bundle-ID). Dialog bestätigen, sonst melden die Tools «permission dialog is waiting».
+**Berechtigungen:** Lokale Builds werden seit 27.11. mit «Orchard lokal» signiert (#19), die Freigaben überstehen Neubauten. Claude Code startet seit 27.11. den lokalen Build (`build/index.js`): Ein Neubau wirkt damit in allen neuen Sessions, also nur von `main` bauen.
 
 ## Phasen
 
 | Phase | Inhalt | Status |
 |---|---|---|
-| 1 Setup | Fork ✅ 13.11. · Build + Tests auf dem Mac ✅ 20.11. (153/153) · Bugs #8 und #10 ✅ 20.11. (Branches, nicht gepusht) · offen: Claude-Config (Code + Desktop) auf den lokalen Build umstellen (heute: globale npm-Installation) | grösstenteils erledigt 20.11.2026 |
+| 1 Setup | Fork ✅ 13.11. · Build + Tests auf dem Mac ✅ 20.11. (153/153) · Bugs #8 und #10 ✅ 20.11. (Branches, nicht gepusht) · Claude-Code-Config (user scope in `~/.claude.json`) zeigt auf den lokalen Build ✅ 27.11. (88 Tools über MCP geprüft). Claude Desktop hat keinen Orchard-Eintrag. | ✅ 27.11.2026 |
 | 2a Mail | #1, #2 | ✅ 20.11.2026 (Branch, live nur ohne echte Verschiebung getestet) |
 | 2b Mail | #3, #4, #7 | ✅ 20.11.2026 (Branches) |
 | 2c Mail | #14, #15, #16, #17 | ✅ 27.11.2026 (offen nur: mehrere Mails in ein PDF) |
