@@ -23,6 +23,7 @@ Orchard im Fork verbessern und lokal nutzen (kein aktives Upstreaming, Entscheid
 | 19.11.2026 | Roadmap ohne feste Termine, nur Reihenfolge. Sessions arbeiten den nächsten offenen Schritt ab. |
 | 20.11.2026 | Bei #10 und #11 gilt die Mac-Version (Ursache in Swift behoben, live geprüft). Die Cloud-Versionen sind unter `archive/cloud/…` archiviert, Fork-PRs #1 und #2 geschlossen. |
 | 20.11.2026 | GitHub immer aktuell halten: jeder fertige Branch und jede Roadmap-Änderung sofort nach `origin` pushen, damit andere Sessions (auch Cloud) keine Arbeit doppelt machen. |
+| 27.11.2026 | **Unterwegs (iPhone) über Remote Control, nicht über öffentliche Connectoren.** Eine Claude-Code-Session auf dem Rechner, der Orchard und Budget startet, wird vom iPhone aus gesteuert. Orchard/Budget nie über eine öffentliche Adresse freigeben (Kontakte, Chats Dritter, Kontodaten). Mac heute; **der Linux-Rechner soll die Dauerlösung werden**, weil er besser durchläuft als der Mac. Darum Linux «so gut wie möglich» ausbauen (Phase 7). |
 
 ## Arbeitsregeln für Sessions
 
@@ -103,9 +104,31 @@ Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` 
 | 3 Kalender & Reminders | #5, #6, #11, #12 | ✅ 20.11.2026 (Branches). #5 und #6 noch live testen, sobald der Kalender-/Reminders-Dialog bestätigt ist. |
 | 4 Abschluss | Tests, README, #9, Version taggen | #9 ✅ 20.11. · alles gepusht ✅ 20.11. · offen: Live-Tests am Mac (Mail verschieben/markieren, Kalender #5, Reminders #6), Version taggen |
 | 5 Linux | siehe unten | Schritte 1–6 ✅ 20.11.2026 (Branch `feat/linux-icloud-backend`, in `main`). Offen: Test auf einem echten Linux-Rechner gegen iCloud. |
+| 7 Linux-Dauerbetrieb | siehe unten | offen (27.11.2026) |
 | 6 Messenger | siehe unten | Recherche ✅ 27.11. · iMessage lesend ✅ 27.11. (Branch `feat/messages-read`), live geprüft ✅ 27.11.: 20 Chats, 1698 Nachrichten alle mit Text oder Anhang, jede Abfrage unter 200 ms; Kontaktnamen fehlen, solange AppleBridge.app keinen Kontaktzugriff hat · Matrix wartet auf Entscheid zu den Bridges |
 
 Hinweis: Phase 1 muss vor den anderen laufen. Fällt sie später, verschieben sich die übrigen.
+
+## Phase 7: Linux-Rechner als Dauerlösung (unterwegs per iPhone)
+
+Aufgenommen 27.11.2026. Ziel: Auf dem Linux-Rechner läuft dauerhaft eine Claude-Code-Session mit Remote Control. Vom iPhone aus hat sie Orchard (Linux-Weg über icloud-mcp) und Budget. Der Mac muss dafür nicht wach sein.
+
+| Schritt | Inhalt | Status |
+|---|---|---|
+| 1 | Linux-Rechner als SSH-Verbindung in der Claude-App eintragen (macht der Besitzer), damit Sessions dort laufen können | offen |
+| 2 | icloud-mcp Phase 1 auf Linux: eigener Build, Zugangsdaten in `~/.config/icloud-mcp/` (legt der Besitzer an), `--doctor`, Lesen testen | offen |
+| 3 | Orchard aus `main` auf Linux bauen (`npm ci --ignore-scripts`, `npm run build:ts`), in `~/.claude.json` eintragen, Phase 5 gegen echtes iCloud testen | offen |
+| 4 | Budget-MCP auf Linux (`/usr/bin/budget-mcp`, siehe `budget-planungs-app/docs/INSTALL.md`): Datenbank-Sync zwischen Mac und Linux klären | offen |
+| 5 | Claude Code auf Linux dauerhaft laufen lassen (z. B. `tmux` oder systemd-User-Dienst) mit Remote Control, Schlafmodus aus | offen |
+| 6 | Lücken auf Linux schliessen, soweit machbar (siehe unten) | offen |
+
+Lücken auf Linux gegenüber dem Mac, nach Nutzen geordnet:
+
+- **Kontakte schreiben** (Gruppen, `normalize_phones`, `list_contacts`): über CardDAV machbar → icloud-mcp #10, #11. Wichtig für die DQM-Runden.
+- **Reminders:** neue iCloud-Reminders vermutlich nicht über CalDAV → icloud-mcp #3 abklären.
+- **Mail-Entwürfe und Export:** icloud-mcp #6, #7. Andere Mail-Konten als iCloud: icloud-mcp #1.
+- **Dateien (iCloud Drive):** z. B. über rclone (Backend `iclouddrive`) prüfen; nur lesend beginnen.
+- **Notes, Messages, Numbers/Pages/Keynote:** auf Linux nicht machbar (keine Schnittstelle). Dafür bleibt der Mac.
 
 ## Phase 5: Linux mit icloud-mcp als Backend
 
