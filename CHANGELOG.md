@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `contacts.normalize_phones` groups foreign numbers by their national numbering plan where the shape is clear: DE `+49 176 12345678` / `+49 30 1234567`, AT `+43 664 1234567` / `+43 1 5123456`, FR `+33 6 12 34 56 78`, IT `+39 347 123 4567`, LI `+423 234 56 78`, NL `+31 6 12345678`, UK `+44 7700 900123`, US/CA `+1 212 555 0123`. Other shapes stay `+` and the digits as one block. Only spaces change.
 - Contact summaries (`contacts.list_contacts`, `contacts.search`, `contacts.list_group_members`) include `phoneLabels` parallel to `phones` and `addressLabels`.
 - `contacts.set_phone_labels` sets the labels of existing phone numbers (mobile, home, work …) with a preview, keeping value and order; numbers match by digits, missing or ambiguous numbers skip the contact. Contacts with a note go through the Contacts app.
 - `contacts.list_contacts` lists all contacts sorted by name, up to 500 per call with paging, for full passes such as duplicate checks.

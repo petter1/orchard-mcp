@@ -40,13 +40,57 @@ enum PhoneNumbers {
         return formatted == trimmed ? nil : formatted
     }
 
-    /// "+41 79 123 45 67" for Swiss numbers with nine national digits,
-    /// otherwise "+" and the digits as one block.
+    /// Groups "+" and the digits by the national numbering plan where the
+    /// shape is unambiguous, otherwise returns "+" and the digits as one
+    /// block. Only spaces are added; the digits never change.
+    ///
+    /// - CH +41, 9 digits: +41 79 123 45 67
+    /// - LI +423, 7 digits: +423 234 56 78
+    /// - DE +49 mobile 15x/16x/17x (10–11 digits): +49 176 12345678;
+    ///   Berlin 30, Hamburg 40, Frankfurt 69, Munich 89 (7–10 digits): +49 30 1234567
+    /// - AT +43 mobile 6xx (10–13 digits): +43 664 1234567; Vienna 1 (5–11 digits): +43 1 5123456
+    /// - FR +33, 9 digits: +33 6 12 34 56 78
+    /// - IT +39 mobile 3xx, 10 digits: +39 347 123 4567
+    /// - NL +31 mobile 6, 9 digits: +31 6 12345678
+    /// - UK +44 mobile 7, 10 digits: +44 7700 900123
+    /// - US/CA +1, 10 digits: +1 212 555 0123
     static func format(_ digitsWithCountry: String) -> String {
-        if digitsWithCountry.hasPrefix("41"), digitsWithCountry.count == 11 {
-            let n = Array(digitsWithCountry.dropFirst(2))
-            return "+41 \(String(n[0..<2])) \(String(n[2..<5])) \(String(n[5..<7])) \(String(n[7..<9]))"
+        for (code, groups) in plans {
+            guard digitsWithCountry.hasPrefix(code) else { continue }
+            let national = String(digitsWithCountry.dropFirst(code.count))
+            guard let sizes = groups(national), sizes.reduce(0, +) == national.count else { break }
+            var parts = ["+" + code]
+            var rest = Substring(national)
+            for size in sizes {
+                parts.append(String(rest.prefix(size)))
+                rest = rest.dropFirst(size)
+            }
+            return parts.joined(separator: " ")
         }
         return "+" + digitsWithCountry
     }
+
+    /// Country code and the group sizes of its national part, or nil when the
+    /// shape is unclear. Country codes are prefix-free, so at most one matches.
+    private static let plans: [(String, (String) -> [Int]?)] = [
+        ("41", { $0.count == 9 ? [2, 3, 2, 2] : nil }),
+        ("423", { $0.count == 7 ? [3, 2, 2] : nil }),
+        ("49", { n in
+            let len = n.count
+            if ["15", "16", "17"].contains(String(n.prefix(2))), (10...11).contains(len) { return [3, len - 3] }
+            if ["30", "40", "69", "89"].contains(String(n.prefix(2))), (7...10).contains(len) { return [2, len - 2] }
+            return nil
+        }),
+        ("43", { n in
+            let len = n.count
+            if n.hasPrefix("6"), (10...13).contains(len) { return [3, len - 3] }
+            if n.hasPrefix("1"), (5...11).contains(len) { return [1, len - 1] }
+            return nil
+        }),
+        ("33", { n in n.count == 9 && n.first != "0" ? [1, 2, 2, 2, 2] : nil }),
+        ("39", { n in n.hasPrefix("3") && n.count == 10 ? [3, 3, 4] : nil }),
+        ("31", { n in n.hasPrefix("6") && n.count == 9 ? [1, 8] : nil }),
+        ("44", { n in n.hasPrefix("7") && n.count == 10 ? [4, 6] : nil }),
+        ("1", { n in n.count == 10 && !["0", "1"].contains(n.first) ? [3, 3, 4] : nil }),
+    ]
 }
