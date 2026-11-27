@@ -107,7 +107,7 @@ Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` 
 | 2b Mail | #3, #4, #7 | ✅ 20.11.2026 (Branches) |
 | 2c Mail | #14, #15, #16, #17 | ✅ 28.11.2026 |
 | 3 Kalender & Reminders | #5, #6, #11, #12 | ✅ 20.11.2026 (Branches). Live ✅ 27.11.2026 (#5, #6, #11). |
-| 4 Abschluss | Tests, README, #9, Version taggen | #9 ✅ 20.11. · alles gepusht ✅ 20.11. · Live-Tests am Mac ✅ 27.11. (Kalender #5, Reminders #6, Mail markieren #7, Messages #18) · `mail_move` + `mail_create_mailbox` live getestet ✅ 28.11. · offen: Version taggen |
+| 4 Abschluss | Tests, README, #9, Version taggen | #9 ✅ 20.11. · alles gepusht ✅ 20.11. · Live-Tests am Mac ✅ 27.11. (Kalender #5, Reminders #6, Mail markieren #7, Messages #18) · `mail_move` + `mail_create_mailbox` live getestet ✅ 28.11. · Version `v0.6.5-fork.1` getaggt ✅ 28.11. · ✅ 28.11.2026 |
 | 5 Linux | siehe unten | Schritte 1–6 ✅ 20.11.2026 (Branch `feat/linux-icloud-backend`, in `main`). Offen: Test auf einem echten Linux-Rechner gegen iCloud. |
 | 7 Linux-Dauerbetrieb | siehe unten | offen (27.11.2026) |
 | 6 Messenger | siehe unten | Recherche ✅ 27.11. · iMessage lesend ✅ 27.11. (Branch `feat/messages-read`), live geprüft ✅ 27.11.: 20 Chats, 1698 Nachrichten alle mit Text oder Anhang, jede Abfrage unter 200 ms; Kontaktnamen fehlen, solange AppleBridge.app keinen Kontaktzugriff hat · Matrix wartet auf Entscheid zu den Bridges |
