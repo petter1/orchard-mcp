@@ -81,8 +81,11 @@ Answer the macOS permission dialogs for `apple-bridge` right away. A dialog that
 answered (for example one that slid into Notification Center) keeps the permission
 undecided: Calendar, Reminders, and Contacts tools then fail after about 8 seconds with
 "permission dialog is waiting", and `system_doctor` reports `status: "pending"`. Every
-rebuild re-signs `AppleBridge.app` ad hoc, so macOS may ask again after an update or a
-source build. If no dialog appears, reset the decision and retry, e.g.
+rebuild re-signs `AppleBridge.app`. The npm package ships it signed ad hoc, and macOS
+ties grants to that signature, so it may ask again after an update. Source builds sign
+with the keychain identity named in `ORCHARD_SIGNING_IDENTITY` (default `Orchard lokal`)
+when it exists, which keeps grants across rebuilds; create one as a self-signed
+code-signing certificate and trust it for code signing. If no dialog appears, reset the decision and retry, e.g.
 `tccutil reset Calendar io.l22.apple-bridge` (`Reminders`, `AddressBook` for Contacts).
 
 ### Messages (Full Disk Access)
