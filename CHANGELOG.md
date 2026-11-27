@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `mail_export_message` combines several messages into one PDF: pass `messageIds` (1–20, same account and mailbox, `pdf` only). Each message starts on a new page with its header block, in the given order, rendered with the same remote-content block as before and merged with PDFKit. IDs that are not found are listed in `notFound`; the call fails only if none is found. The single-message call and its result are unchanged. New `mailExportBatch` safety profile (240 s, mail lane).
 - `contacts.normalize_phones` groups foreign numbers by their national numbering plan where the shape is clear: DE `+49 176 12345678` / `+49 30 1234567`, AT `+43 664 1234567` / `+43 1 5123456`, FR `+33 6 12 34 56 78`, IT `+39 347 123 4567`, LI `+423 234 56 78`, NL `+31 6 12345678`, UK `+44 7700 900123`, US/CA `+1 212 555 0123`. Other shapes stay `+` and the digits as one block. Only spaces change.
 - `contacts.normalize_phones` also groups international numbers stored as one block without spaces (`+4917600000000` → `+49 176 00000000`) when the shape is clear. Values with their own spaces or separators stay as they are.
 - Contact summaries (`contacts.list_contacts`, `contacts.search`, `contacts.list_group_members`) include `phoneLabels` parallel to `phones` and `addressLabels`.

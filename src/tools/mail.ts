@@ -9,6 +9,44 @@ import {
 } from "../mailSafety.js";
 import { OPERATION_PROFILES, safeBridgeData } from "../safety.js";
 
+export const MAIL_EXPORT_MAX_IDS = 20;
+
+/** Validate mail.export_message input and build the bridge call. */
+export function buildMailExportCall(input: {
+  messageId?: string;
+  messageIds?: string[];
+  account: string;
+  mailbox: string;
+  format?: "pdf" | "eml";
+  path?: string;
+}) {
+  const { messageId, messageIds, account, mailbox, path } = input;
+  const format = input.format ?? "pdf";
+  if ((messageId === undefined) === (messageIds === undefined)) {
+    throw new Error("mail.export_message needs exactly one of messageId or messageIds.");
+  }
+  const ids = messageIds ?? [messageId as string];
+  if (ids.length > MAIL_EXPORT_MAX_IDS) {
+    throw new Error(`mail.export_message accepts at most ${MAIL_EXPORT_MAX_IDS} message IDs.`);
+  }
+  if (new Set(ids).size !== ids.length) {
+    throw new Error("mail.export_message: messageIds contains duplicates.");
+  }
+  const multi = messageIds !== undefined;
+  if (multi && format !== "pdf") {
+    throw new Error("mail.export_message: several messages can only be combined as pdf.");
+  }
+  const args = ["mail-export"];
+  for (const id of ids) args.push("--id", id);
+  args.push("--account", account, "--mailbox", mailbox, "--format", format);
+  if (multi) args.push("--combine");
+  if (path) args.push("--path", path);
+  return {
+    args,
+    profile: multi ? OPERATION_PROFILES.mailExportBatch : OPERATION_PROFILES.mailExport,
+  };
+}
+
 const batchLocatorSchema = {
   messageIds: z
     .array(z.string().min(1))
@@ -402,12 +440,19 @@ export function registerMailTools(server: McpServer): void {
 
   server.tool(
     "mail.export_message",
-    "Export one message to a file under the home directory: format 'pdf' (default) renders the HTML or text body with a header block (subject, from, to, date) as an A4 PDF, with JavaScript off and all remote content blocked (no tracking pixels); format 'eml' saves the raw source. Use it for receipts that come as HTML without a PDF attachment. Requires account and mailbox from a search/list result. Never overwrites: an existing name gets a ' (2)' suffix. Returns the file path. Requires Mail.app to be running.",
+    `Export messages to a file under the home directory: format 'pdf' (default) renders the HTML or text body with a header block (subject, from, to, date) as an A4 PDF, with JavaScript off and all remote content blocked (no tracking pixels); format 'eml' saves the raw source of one message. Pass messageId for one message, or messageIds (up to ${MAIL_EXPORT_MAX_IDS}, pdf only) to combine several messages into one PDF, each starting on a new page in the given order; IDs that are not found are listed in notFound, and the call fails only if none is found. Use it for receipts that come as HTML without a PDF attachment. All messages must be in the given account and mailbox from a search/list result. Never overwrites: an existing name gets a ' (2)' suffix. Returns the file path. Requires Mail.app to be running.`,
     {
       messageId: z
         .string()
         .min(1)
-        .describe("Message ID (from mail.search, mail.list_messages etc.)"),
+        .optional()
+        .describe("Message ID of one message (from mail.search, mail.list_messages etc.)"),
+      messageIds: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(MAIL_EXPORT_MAX_IDS)
+        .optional()
+        .describe(`Several message IDs for one combined PDF, 1 to ${MAIL_EXPORT_MAX_IDS}, in page order`),
       account: z
         .string()
         .min(1)
@@ -419,29 +464,16 @@ export function registerMailTools(server: McpServer): void {
       format: z
         .enum(["pdf", "eml"])
         .optional()
-        .describe("pdf (default) or eml"),
+        .describe("pdf (default) or eml (one message only)"),
       path: z
         .string()
         .min(1)
         .optional()
         .describe("Output directory under the home directory (default: ~/Downloads)"),
     },
-    async ({ messageId, account, mailbox, format, path }) => {
-      const args = [
-        "mail-export",
-        "--id",
-        messageId,
-        "--account",
-        account,
-        "--mailbox",
-        mailbox,
-        "--format",
-        format ?? "pdf",
-      ];
-      if (path) {
-        args.push("--path", path);
-      }
-      const data = await safeBridgeData(args, OPERATION_PROFILES.mailExport);
+    async (input) => {
+      const { args, profile } = buildMailExportCall(input);
+      const data = await safeBridgeData(args, profile);
       return {
         content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
       };

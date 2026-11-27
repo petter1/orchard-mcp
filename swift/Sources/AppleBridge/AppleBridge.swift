@@ -497,8 +497,8 @@ struct MailExportMessage: AsyncParsableCommand {
         abstract: "Export a message as .eml (raw source) or .pdf (rendered, remote content blocked)."
     )
 
-    @Option(name: .long, help: "Message ID (from mail-search or mail-unread)")
-    var id: String
+    @Option(name: .long, help: "Message ID (from mail-search or mail-unread); repeat with --combine")
+    var id: [String]
 
     @Option(name: .long, help: "Mail account name from the search/list result")
     var account: String
@@ -512,9 +512,26 @@ struct MailExportMessage: AsyncParsableCommand {
     @Option(name: .long, help: "Output directory under the home directory")
     var path: String = "~/Downloads"
 
+    @Flag(name: .long, help: "Combine all --id messages into one PDF, one message per new page")
+    var combine = false
+
+    func validate() throws {
+        guard !id.isEmpty else { throw ValidationError("At least one --id is required.") }
+        guard id.count <= 20 else { throw ValidationError("At most 20 --id values are allowed.") }
+        if combine {
+            guard format == "pdf" else { throw ValidationError("--combine works only with --format pdf.") }
+        } else {
+            guard id.count == 1 else { throw ValidationError("Several --id values need --combine.") }
+        }
+    }
+
     @MainActor
     func run() async throws {
-        MailBridge.exportMessage(messageId: id, account: account, mailbox: mailbox, format: format, outputDir: path)
+        if combine {
+            MailBridge.exportCombinedPDF(messageIds: id, account: account, mailbox: mailbox, outputDir: path)
+        } else {
+            MailBridge.exportMessage(messageId: id[0], account: account, mailbox: mailbox, format: format, outputDir: path)
+        }
     }
 }
 

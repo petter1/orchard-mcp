@@ -9,6 +9,8 @@ import {
   requireMailLocator,
 } from "../src/mailSafety.js";
 import { createOrchardServer } from "../src/server.js";
+import { OPERATION_PROFILES } from "../src/safety.js";
+import { buildMailExportCall, MAIL_EXPORT_MAX_IDS } from "../src/tools/mail.js";
 
 const repoRoot = new URL("../", import.meta.url);
 
@@ -237,5 +239,58 @@ describe("mail.export_message safety (#15)", () => {
         .success,
       false
     );
+  });
+});
+
+describe("mail.export_message several messages into one PDF (#15)", () => {
+  const base = { account: "Acct", mailbox: "INBOX" };
+  const source = readRepoFile("swift/Sources/AppleBridge/MailExport.swift");
+  const command = readRepoFile("swift/Sources/AppleBridge/AppleBridge.swift");
+
+  it("keeps the single-message call unchanged", () => {
+    const { args, profile } = buildMailExportCall({ ...base, messageId: "m1" });
+    assert.deepEqual(args, ["mail-export", "--id", "m1", "--account", "Acct", "--mailbox", "INBOX", "--format", "pdf"]);
+    assert.equal(profile, OPERATION_PROFILES.mailExport);
+    assert.deepEqual(buildMailExportCall({ ...base, messageId: "m1", format: "eml", path: "~/x" }).args, [
+      "mail-export", "--id", "m1", "--account", "Acct", "--mailbox", "INBOX", "--format", "eml", "--path", "~/x",
+    ]);
+  });
+
+  it("passes several IDs in the given order with --combine", () => {
+    const { args, profile } = buildMailExportCall({ ...base, messageIds: ["c", "a", "b"] });
+    assert.deepEqual(args, [
+      "mail-export", "--id", "c", "--id", "a", "--id", "b",
+      "--account", "Acct", "--mailbox", "INBOX", "--format", "pdf", "--combine",
+    ]);
+    assert.equal(profile, OPERATION_PROFILES.mailExportBatch);
+    assert.ok(OPERATION_PROFILES.mailExportBatch.timeoutMs > OPERATION_PROFILES.mailExport.timeoutMs);
+  });
+
+  it("refuses missing, mixed, duplicate, too many, or eml batches", () => {
+    assert.throws(() => buildMailExportCall(base), /exactly one of messageId or messageIds/);
+    assert.throws(() => buildMailExportCall({ ...base, messageId: "a", messageIds: ["b"] }), /exactly one/);
+    assert.throws(() => buildMailExportCall({ ...base, messageIds: ["a", "a"] }), /duplicates/);
+    const tooMany = Array.from({ length: MAIL_EXPORT_MAX_IDS + 1 }, (_, i) => `id${i}`);
+    assert.throws(() => buildMailExportCall({ ...base, messageIds: tooMany }), /at most 20/);
+    assert.throws(() => buildMailExportCall({ ...base, messageIds: ["a", "b"], format: "eml" }), /only be combined as pdf/);
+  });
+
+  it("limits messageIds to 20 in the tool schema", () => {
+    const tool = (createOrchardServer({ platform: "darwin" }) as any)._registeredTools.mail_export_message;
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `id${i}`);
+    assert.equal(tool.inputSchema.safeParse({ ...base, messageIds: ids(20) }).success, true);
+    assert.equal(tool.inputSchema.safeParse({ ...base, messageIds: ids(21) }).success, false);
+    assert.equal(tool.inputSchema.safeParse({ ...base, messageIds: [] }).success, false);
+  });
+
+  it("renders each message with the blocking renderer, merges, and reports missing IDs", () => {
+    assert.match(source, /static func exportCombinedPDF/);
+    assert.match(source, /MailPDFRenderer\.render\(html: exportHTML\(item\.message\), to: part\)/);
+    assert.match(source, /"notFound": notFound/);
+    assert.match(source, /None of the .* messages was found/);
+    assert.match(source, /defer \{ try\? fm\.removeItem\(at: tempDir\) \}/);
+    assert.match(source, /data\.write\(to: url, options: \.withoutOverwriting\)/);
+    assert.match(command, /--combine works only with --format pdf/);
+    assert.match(command, /At most 20 --id values/);
   });
 });

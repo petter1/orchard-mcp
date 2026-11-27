@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import PDFKit
 import WebKit
 
 /// Renders untrusted mail HTML to a paginated PDF. JavaScript is off and
@@ -94,26 +95,24 @@ enum MailPDFRenderer {
 }
 
 extension MailBridge {
-    /// Export one message as .eml (raw source) or .pdf (rendered body with a
-    /// header block). Writes into `outputDir` under the home directory and
-    /// never overwrites an existing file.
-    @MainActor
-    static func exportMessage(messageId: String, account: String, mailbox: String, format: String, outputDir: String) {
-        guard format == "eml" || format == "pdf" else {
-            JSONOutput.error("Unsupported format: \(format). Use eml or pdf.")
-            return
-        }
-        guard let dir = FilesBridge.validatePath(outputDir, mustExist: false) else {
-            JSONOutput.error("Output path is outside home directory: \(outputDir)")
-            return
-        }
-        do {
-            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        } catch {
-            JSONOutput.error("Failed to create output directory: \(error.localizedDescription)")
-            return
-        }
+    struct ExportedMessage {
+        let subject: String
+        let sender: String
+        let to: String
+        let date: String
+        let source: String
+    }
 
+    enum ExportFetch {
+        case found(ExportedMessage)
+        case notFound
+        /// AppleScript failed; the error envelope is already written.
+        case failed
+        case error(String)
+    }
+
+    /// Read headers and raw source of one message in the given mailbox.
+    static func fetchForExport(messageId: String, account: String, mailbox: String) -> ExportFetch {
         let marker = "###ORCHARD-FIELD###"
         let script = """
         tell application "Mail"
@@ -121,7 +120,7 @@ extension MailBridge {
             try
                 set targetMsg to first message of mailbox "\(escapeForAppleScript(mailbox))" of account "\(escapeForAppleScript(account))" whose message id is "\(escapeForAppleScript(messageId))"
             end try
-            if targetMsg is missing value then return "ERROR:::Message not found in requested account/mailbox"
+            if targetMsg is missing value then return "NOTFOUND:::"
             set toList to ""
             try
                 repeat with r in to recipients of targetMsg
@@ -133,45 +132,87 @@ extension MailBridge {
             return (subject of targetMsg) & "\(marker)" & (sender of targetMsg) & "\(marker)" & toList & "\(marker)" & d & "\(marker)" & (source of targetMsg)
         end tell
         """
-        guard let raw = runAppleScript(script) else { return }
-        if raw.hasPrefix("ERROR:::") {
-            JSONOutput.error(String(raw.dropFirst("ERROR:::".count)))
-            return
-        }
+        guard let raw = runAppleScript(script) else { return .failed }
+        if raw.hasPrefix("NOTFOUND:::") { return .notFound }
         let fields = raw.components(separatedBy: marker)
-        guard fields.count >= 5 else {
-            JSONOutput.error("Mail returned no message source.")
+        guard fields.count >= 5 else { return .error("Mail returned no message source.") }
+        return .found(ExportedMessage(
+            subject: fields[0], sender: fields[1], to: fields[2], date: fields[3],
+            source: fields[4...].joined(separator: marker)
+        ))
+    }
+
+    /// Body HTML of `message` with the header block after the body tag.
+    static func exportHTML(_ message: ExportedMessage) -> String {
+        let body = MimePart(source: Data(message.source.utf8)).renderableHTML()
+        let header = """
+        <div style="font:12px -apple-system,Helvetica,sans-serif;border-bottom:1px solid #999;padding-bottom:8px;margin-bottom:12px">
+        <div><b>\(MimePart.escapeHTML(message.subject))</b></div>
+        <div>From: \(MimePart.escapeHTML(message.sender))</div>
+        <div>To: \(MimePart.escapeHTML(message.to))</div>
+        <div>Date: \(MimePart.escapeHTML(message.date))</div>
+        </div>
+        """
+        return insertAfterBodyTag(body, header)
+    }
+
+    static func prepareExportDir(_ outputDir: String) -> String? {
+        guard let dir = FilesBridge.validatePath(outputDir, mustExist: false) else {
+            JSONOutput.error("Output path is outside home directory: \(outputDir)")
+            return nil
+        }
+        do {
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        } catch {
+            JSONOutput.error("Failed to create output directory: \(error.localizedDescription)")
+            return nil
+        }
+        return dir
+    }
+
+    static func fileSize(_ url: URL) -> Int {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
+    }
+
+    /// Export one message as .eml (raw source) or .pdf (rendered body with a
+    /// header block). Writes into `outputDir` under the home directory and
+    /// never overwrites an existing file.
+    @MainActor
+    static func exportMessage(messageId: String, account: String, mailbox: String, format: String, outputDir: String) {
+        guard format == "eml" || format == "pdf" else {
+            JSONOutput.error("Unsupported format: \(format). Use eml or pdf.")
             return
         }
-        let subject = fields[0], sender = fields[1], to = fields[2], date = fields[3]
-        let source = fields[4...].joined(separator: marker)
+        guard let dir = prepareExportDir(outputDir) else { return }
 
-        let url = uniqueFileURL(in: dir, baseName: exportFileBaseName(subject: subject, date: date), ext: format)
+        let message: ExportedMessage
+        switch fetchForExport(messageId: messageId, account: account, mailbox: mailbox) {
+        case .found(let m): message = m
+        case .notFound:
+            JSONOutput.error("Message not found in requested account/mailbox")
+            return
+        case .failed: return
+        case .error(let msg):
+            JSONOutput.error(msg)
+            return
+        }
+
+        let url = uniqueFileURL(in: dir, baseName: exportFileBaseName(subject: message.subject, date: message.date), ext: format)
         var result: [String: Any] = [
             "format": format,
-            "subject": subject,
+            "subject": message.subject,
             "messageId": messageId
         ]
 
         if format == "eml" {
             do {
-                try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+                try Data(message.source.utf8).write(to: url, options: .withoutOverwriting)
             } catch {
                 JSONOutput.error("Failed to write file: \(error.localizedDescription)")
                 return
             }
         } else {
-            let message = MimePart(source: Data(source.utf8))
-            let body = message.renderableHTML()
-            let header = """
-            <div style="font:12px -apple-system,Helvetica,sans-serif;border-bottom:1px solid #999;padding-bottom:8px;margin-bottom:12px">
-            <div><b>\(MimePart.escapeHTML(subject))</b></div>
-            <div>From: \(MimePart.escapeHTML(sender))</div>
-            <div>To: \(MimePart.escapeHTML(to))</div>
-            <div>Date: \(MimePart.escapeHTML(date))</div>
-            </div>
-            """
-            if let error = MailPDFRenderer.render(html: insertAfterBodyTag(body, header), to: url) {
+            if let error = MailPDFRenderer.render(html: exportHTML(message), to: url) {
                 JSONOutput.error(error)
                 return
             }
@@ -179,8 +220,83 @@ extension MailBridge {
         }
 
         result["path"] = url.path
-        result["bytes"] = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
+        result["bytes"] = fileSize(url)
         JSONOutput.success(result)
+    }
+
+    /// Export several messages into one PDF, each starting on a new page in
+    /// the given order. Every message is rendered on its own (so one mail's
+    /// styles cannot leak into the next) and the pages are merged with PDFKit.
+    /// Missing messages are reported in `notFound`; fails only if none exists.
+    @MainActor
+    static func exportCombinedPDF(messageIds: [String], account: String, mailbox: String, outputDir: String) {
+        guard let dir = prepareExportDir(outputDir) else { return }
+
+        var found: [(id: String, message: ExportedMessage)] = []
+        var notFound: [String] = []
+        for id in messageIds {
+            switch fetchForExport(messageId: id, account: account, mailbox: mailbox) {
+            case .found(let m): found.append((id, m))
+            case .notFound: notFound.append(id)
+            case .failed: return
+            case .error(let msg):
+                JSONOutput.error("\(msg) (\(id))")
+                return
+            }
+        }
+        guard let first = found.first else {
+            JSONOutput.error("None of the \(messageIds.count) messages was found in the requested account/mailbox.")
+            return
+        }
+
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("orchard-mail-export-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tempDir) }
+        do {
+            try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        } catch {
+            JSONOutput.error("Failed to create a temporary directory: \(error.localizedDescription)")
+            return
+        }
+
+        let combined = PDFDocument()
+        for (index, item) in found.enumerated() {
+            let part = tempDir.appendingPathComponent("\(index).pdf")
+            if let error = MailPDFRenderer.render(html: exportHTML(item.message), to: part) {
+                JSONOutput.error("\(error) (\(item.id))")
+                return
+            }
+            guard let doc = PDFDocument(url: part) else {
+                JSONOutput.error("Could not read the rendered PDF of \(item.id).")
+                return
+            }
+            for page in 0..<doc.pageCount {
+                if let p = doc.page(at: page) { combined.insert(p, at: combined.pageCount) }
+            }
+        }
+
+        let baseName = exportFileBaseName(subject: "Mail export \(found.count) messages", date: first.message.date)
+        let url = uniqueFileURL(in: dir, baseName: baseName, ext: "pdf")
+        guard let data = combined.dataRepresentation() else {
+            JSONOutput.error("Could not build the combined PDF.")
+            return
+        }
+        do {
+            try data.write(to: url, options: .withoutOverwriting)
+        } catch {
+            JSONOutput.error("Failed to write file: \(error.localizedDescription)")
+            return
+        }
+
+        JSONOutput.success([
+            "format": "pdf",
+            "messageIds": found.map { $0.id },
+            "notFound": notFound,
+            "pages": combined.pageCount,
+            "remoteContentBlocked": true,
+            "path": url.path,
+            "bytes": fileSize(url)
+        ])
     }
 
     /// "2026-11-27 Subject" with characters unsafe in file names replaced.

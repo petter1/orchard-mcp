@@ -117,6 +117,15 @@ export const OPERATION_PROFILES = {
     queueTimeoutMs: 500,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
   },
+  mailExportBatch: {
+    // Reason: one source read and one WebKit render per message, up to
+    // MAIL_EXPORT_MAX_IDS (20) messages merged into one PDF.
+    name: "mail.export_batch",
+    lane: "mail",
+    timeoutMs: 240_000,
+    queueTimeoutMs: 500,
+    maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+  },
   mailWrite: {
     name: "mail.write",
     lane: "mail",

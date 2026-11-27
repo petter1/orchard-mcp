@@ -215,7 +215,7 @@ Tool names use underscores for Claude Desktop Chat compatibility.
 - `mail_list_messages` - List a whole mailbox newest first, with paging and an optional date window
 - `mail_create_draft` - Save a draft email in Mail.app (never sends), optionally with file attachments and without opening a compose window; returns the draft's message ID
 - `mail_save_attachment` - Save an email attachment to disk by message ID, index, account, and mailbox
-- `mail_export_message` - Export a message as PDF (rendered, remote content blocked) or raw `.eml`, e.g. HTML receipts without a PDF attachment
+- `mail_export_message` - Export a message as PDF (rendered, remote content blocked) or raw `.eml`, e.g. HTML receipts without a PDF attachment; up to 20 messages combine into one PDF, one per page
 - `mail_move` - Move up to 25 messages to another mailbox (optionally another account); message IDs stay valid
 - `mail_create_mailbox` - Create a mailbox (folder), nested paths with `/`; idempotent
 - `mail_set_flag` - Flag or unflag up to 25 messages in one mailbox
