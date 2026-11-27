@@ -305,7 +305,7 @@ Tool names use underscores for Claude Desktop Chat compatibility.
 - `contacts_list_group_members` - List the contacts in a group
 - `contacts_create_group` / `contacts_rename_group` - Groups as categories or pipeline stages
 - `contacts_delete_group` - Delete a group; refuses one with members unless `force` (contacts stay)
-- `contacts_add_to_group` / `contacts_remove_from_group` - Change membership of up to 100 contacts
+- `contacts_add_to_group` / `contacts_remove_from_group` - Change membership of up to 100 contacts (removal falls back to the Contacts app, which needs the Automation grant for Contacts)
 
 Contacts can be created and edited but not deleted, and notes cannot be read
 or written (restricted Apple entitlement). Phone numbers match regardless of

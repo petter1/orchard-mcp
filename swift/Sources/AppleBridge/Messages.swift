@@ -13,12 +13,15 @@ enum MessagesBridge {
     static let searchScanCap = 20_000
     static let previewLength = 120
 
+    /// Synthetic database set by tests, or nil for the real chat.db.
+    static var databaseOverride: String? {
+        let value = ProcessInfo.processInfo.environment["APPLE_BRIDGE_MESSAGES_DB"]
+        return value?.isEmpty == false ? value : nil
+    }
+
     static var databasePath: String {
         // Reason: tests point the bridge at a synthetic database.
-        if let override = ProcessInfo.processInfo.environment["APPLE_BRIDGE_MESSAGES_DB"], !override.isEmpty {
-            return override
-        }
-        return FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Messages/chat.db"
+        databaseOverride ?? FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Messages/chat.db"
     }
 
     // MARK: - Database
@@ -176,7 +179,10 @@ enum MessagesBridge {
         private var ambiguous = Set<String>()
 
         init() {
-            guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { return }
+            // Reason: a synthetic database has nothing to do with the address
+            // book; matching it would pull real names into test output.
+            guard databaseOverride == nil,
+                  CNContactStore.authorizationStatus(for: .contacts) == .authorized else { return }
             let keys: [CNKeyDescriptor] = [
                 CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
                 CNContactPhoneNumbersKey as CNKeyDescriptor,

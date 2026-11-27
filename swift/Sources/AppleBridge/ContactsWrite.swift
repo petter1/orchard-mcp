@@ -302,9 +302,13 @@ extension ContactsBridge {
                 return JSONOutput.error("Failed to change group members (contacts and group must be in the same account): \(error.localizedDescription)")
             }
         }
-        let after = Set((try? memberIds(of: groupId)) ?? [])
+        var after = Set((try? memberIds(of: groupId)) ?? [])
+        var failed = requested.filter { after.contains($0) != add }
+        if !add, !failed.isEmpty, removeViaContactsApp(groupId: groupId, contactIds: failed) {
+            after = Set((try? memberIds(of: groupId)) ?? [])
+            failed = requested.filter { after.contains($0) }
+        }
         let done = requested.filter { after.contains($0) == add }
-        let failed = requested.filter { after.contains($0) != add }
         var result: [String: Any] = [
             "group": ["id": groupId, "name": group.name],
             add ? "added" : "removed": done,
@@ -313,9 +317,33 @@ extension ContactsBridge {
         ]
         if !failed.isEmpty {
             result["failed"] = failed
-            result["hint"] = "Contacts saved the change but the membership did not follow. Change it in the Contacts app."
+            result["hint"] = add
+                ? "Contacts saved the change but the membership did not follow. Change it in the Contacts app."
+                : "Removal did not take effect, also not through the Contacts app. Allow apple-bridge to control Contacts (System Settings > Privacy & Security > Automation) or change it in the Contacts app."
         }
         JSONOutput.success(result)
+    }
+
+    /// Reason: CNSaveRequest.removeMember saves without error but leaves the
+    /// membership in place (seen live 27.11., also with the stored cards);
+    /// the Contacts app's AppleScript `remove … from …` works. Returns false
+    /// when the script could not run (no Automation grant, timeout).
+    private static func removeViaContactsApp(groupId: String, contactIds: [String]) -> Bool {
+        // IDs come from the caller; allow only the characters Contacts uses so
+        // nothing can break out of the AppleScript string literals.
+        let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-")
+        let ids = [groupId] + contactIds
+        guard ids.allSatisfy({ $0.unicodeScalars.allSatisfy(safe.contains) }) else { return false }
+        let removals = contactIds.map { "remove person id \"\($0)\" from g" }.joined(separator: "\n")
+        let script = """
+        tell application "Contacts"
+        set g to group id "\(groupId)"
+        \(removals)
+        save
+        end tell
+        """
+        guard let result = OsascriptRunner.runRaw(script: script, timeout: 40) else { return false }
+        return result.status == 0 && !result.timedOut
     }
 
     /// Groups that contain `contactId`, for contacts-read.

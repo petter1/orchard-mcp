@@ -19,6 +19,8 @@
 - **Linux backend (icloud-mcp)**: on Linux, Orchard registers Calendar, Contacts, and Mail tools (21, same names as on macOS) and serves them from iCloud through an `icloud-mcp` child process (`ICLOUD_MCP_BIN`). Only `ICLOUD_*` variables are forwarded; credentials stay with icloud-mcp. iCloud objects get opaque Orchard ids; calls run through new `icloud*` safety profiles; recurring changes, batch moves, and flag updates keep the macOS guardrails (flag updates pass the current MODSEQ). `package.json` now allows `linux`; `postinstall` skips the Swift bridge there. See README, section Linux.
 
 ### Fixed
+- `contacts.remove_from_group` removed nothing although Contacts saved without error. When the membership stays, it now removes through the Contacts app (needs the Automation grant for Contacts) and reports what still failed.
+- Messages tests no longer read the real address book when they run against a synthetic database.
 - **`mail_save_attachment` without `path` always failed.** The default directory `/tmp/orchard-mcp-attachments` lies outside the home directory, which the bridge refuses. The default is now `~/Downloads`.
 - **Large AppleScript results always timed out.** `OsascriptRunner` read stdout only after the script exited; output above the pipe buffer (~64 KB, e.g. a message source) blocked osascript until the timeout. Both pipes are now drained while the script runs.
 - **Messages showed no contact names.** CNContact phone predicates only match numbers written as stored, so `+41 79 …` never met `079 …`. Names now come from one Contacts table per run, matched on the last nine digits (emails case-insensitive); a number shared by two different contacts gets no name.
