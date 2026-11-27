@@ -167,26 +167,57 @@ enum MessagesBridge {
     // MARK: - Names
 
     /// Resolves phone numbers and addresses to contact names when Contacts
-    /// access is already granted. Never asks for access.
+    /// access is already granted. Never asks for access. Builds one lookup
+    /// table per run, because CNContact phone predicates only match numbers
+    /// written exactly as stored (+41 79 … vs 079 …).
     final class Names {
-        private let store: CNContactStore?
-        private var cache: [String: String?] = [:]
+        private var phones: [String: String] = [:]
+        private var emails: [String: String] = [:]
+        private var ambiguous = Set<String>()
 
         init() {
-            store = CNContactStore.authorizationStatus(for: .contacts) == .authorized ? CNContactStore() : nil
+            guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { return }
+            let keys: [CNKeyDescriptor] = [
+                CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
+                CNContactPhoneNumbersKey as CNKeyDescriptor,
+                CNContactEmailAddressesKey as CNKeyDescriptor,
+            ]
+            let request = CNContactFetchRequest(keysToFetch: keys)
+            request.unifyResults = true
+            try? CNContactStore().enumerateContacts(with: request) { contact, _ in
+                guard let name = CNContactFormatter.string(from: contact, style: .fullName), !name.isEmpty else { return }
+                for phone in contact.phoneNumbers {
+                    self.add(Names.phoneKey(phone.value.stringValue), name, to: &self.phones)
+                }
+                for email in contact.emailAddresses {
+                    self.add((email.value as String).lowercased(), name, to: &self.emails)
+                }
+            }
+        }
+
+        /// Two different names for one key means no name rather than a guess.
+        private func add(_ key: String?, _ name: String, to table: inout [String: String]) {
+            guard let key = key, !key.isEmpty, !ambiguous.contains(key) else { return }
+            if let existing = table[key], existing != name {
+                table[key] = nil
+                ambiguous.insert(key)
+            } else {
+                table[key] = name
+            }
+        }
+
+        /// Last nine digits, so national (079 …) and international (+41 79 …)
+        /// forms meet. Shorter numbers (short codes) must match in full.
+        static func phoneKey(_ value: String) -> String? {
+            let digits = value.filter(\.isNumber)
+            guard digits.count >= 3 else { return nil }
+            return digits.count > 9 ? String(digits.suffix(9)) : digits
         }
 
         func name(for handle: String) -> String? {
-            guard let store = store, !handle.isEmpty else { return nil }
-            if let cached = cache[handle] { return cached }
-            let predicate: NSPredicate = handle.contains("@")
-                ? CNContact.predicateForContacts(matchingEmailAddress: handle)
-                : CNContact.predicateForContacts(matching: CNPhoneNumber(stringValue: handle))
-            let keys = [CNContactFormatter.descriptorForRequiredKeys(for: .fullName)]
-            let contact = (try? store.unifiedContacts(matching: predicate, keysToFetch: keys))?.first
-            let name = contact.flatMap { CNContactFormatter.string(from: $0, style: .fullName) }
-            cache[handle] = name
-            return name
+            guard !handle.isEmpty else { return nil }
+            if handle.contains("@") { return emails[handle.lowercased()] }
+            return Names.phoneKey(handle).flatMap { phones[$0] }
         }
     }
 
