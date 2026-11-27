@@ -120,6 +120,7 @@ struct AppleBridge: AsyncParsableCommand {
             ContactsCreate.self,
             ContactsUpdate.self,
             ContactsNormalizePhones.self,
+            ContactsSetPhoneLabels.self,
             ContactsGroupCreate.self,
             ContactsGroupRename.self,
             ContactsGroupDelete.self,
@@ -1231,6 +1232,13 @@ struct ContactsNormalizePhones: AsyncParsableCommand {
     @Option(name: .customLong("contact"), help: "Only this contact (repeatable)") var contacts: [String] = []
     @Flag(name: .long, help: "Save the changes; without it only a preview is returned") var apply: Bool = false
     func run() async throws { await ContactsBridge.normalizePhones(countryCode: countryCode, groupId: group, contactIds: contacts, apply: apply) }
+}
+
+struct ContactsSetPhoneLabels: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "contacts-set-phone-labels", abstract: "Set the labels of existing phone numbers (preview unless --apply).")
+    @Option(name: .long, help: "JSON array [{contactId, phones: [{value, label}]}]") var changes: String
+    @Flag(name: .long, help: "Save the changes; without it only a preview is returned") var apply: Bool = false
+    func run() async throws { await ContactsBridge.setPhoneLabels(changesJSON: changes, apply: apply) }
 }
 
 struct ContactsGroupCreate: AsyncParsableCommand {

@@ -92,12 +92,12 @@ extension ContactsBridge {
         JSONOutput.success(["contact": after, "previous": previous, "changedFields": previous.keys.sorted()])
     }
 
-    /// Rewrite national numbers (0…, 00…, +41 (0)…) as +<country> …. Without
-    /// `apply` only the planned changes are returned.
-    /// Seconds of a normalize call after which no more contacts go through
-    /// the Contacts app (bridge timeout is 60 s).
+    /// Seconds of a call after which no more contacts go through the
+    /// Contacts app (bridge timeout is 60 s).
     private static let fallbackBudget: TimeInterval = 40
 
+    /// Rewrite national numbers (0…, 00…, +41 (0)…) as +<country> …. Without
+    /// `apply` only the planned changes are returned.
     static func normalizePhones(countryCode: String, groupId: String?, contactIds: [String], apply: Bool) async {
         guard await requestAccess() else { return JSONOutput.error(deniedMessage) }
         let code = countryCode.filter(\.isNumber)
@@ -126,57 +126,13 @@ extension ContactsBridge {
 
         var planned: [[String: Any]] = []
         var pending: [(contact: CNMutableContact, changes: [[String: String]])] = []
-        var saved = 0
-        var failed: [[String: Any]] = []
-        var viaContactsApp: [[String: Any]] = []
+        var outcome = SaveOutcome()
         var truncated = false
         let started = Date()
-        // Reason: save in batches of 50; when a batch fails (seen live 27.11.:
-        // Cocoa error 134092 for a whole batch), save its contacts one by one
-        // so the others still get saved and the failing ones are named.
         func flush() {
-            guard !pending.isEmpty else { return }
-            defer { pending = [] }
-            let batch = CNSaveRequest()
-            pending.forEach { batch.update($0.contact) }
-            if (try? store.execute(batch)) != nil { saved += pending.count; return }
-            for (contact, changes) in pending {
-                let single = CNSaveRequest()
-                single.update(contact)
-                do {
-                    try store.execute(single)
-                    saved += 1
-                } catch {
-                    let ns = error as NSError
-                    // Reason: a contact with a note fails with Cocoa error
-                    // 134092 (the save faults in the note, which needs a
-                    // restricted entitlement). The Contacts app can save it.
-                    // Reason: about 7 s per contact; stop before the 60 s
-                    // bridge timeout so the caller gets a result.
-                    if Date().timeIntervalSince(started) > fallbackBudget {
-                        failed.append([
-                            "contactId": contact.identifier,
-                            "error": "Not tried: time budget used up. Call again with the remaining IDs; saved contacts are already done.",
-                            "code": "timeBudget",
-                        ])
-                        continue
-                    }
-                    if setPhonesViaContactsApp(contactId: contact.identifier, changes: changes) {
-                        saved += 1
-                        // The Contacts app cannot keep an empty label; it saves "Phone".
-                        let emptyLabels = contact.phoneNumbers.filter { entry in
-                            (entry.label ?? "").isEmpty && changes.contains { $0["to"] == entry.value.stringValue }
-                        }.count
-                        viaContactsApp.append(["contactId": contact.identifier, "emptyLabelsNowPhone": emptyLabels])
-                        continue
-                    }
-                    failed.append([
-                        "contactId": contact.identifier,
-                        "error": ns.localizedDescription,
-                        "code": "\(ns.domain) \(ns.code)",
-                    ])
-                }
-            }
+            saveUpdates(pending.map { item in (item.contact, { setPhonesViaContactsApp(contactId: item.contact.identifier, changes: item.changes) }) },
+                        started: started, into: &outcome)
+            pending = []
         }
         for contact in contacts {
             var rewritten = contact.phoneNumbers
@@ -208,9 +164,17 @@ extension ContactsBridge {
             "truncated": truncated,
         ]
         if apply {
-            result["saved"] = saved
-            result["failed"] = failed
-            result["viaContactsApp"] = viaContactsApp
+            result["saved"] = outcome.saved
+            result["failed"] = outcome.failed
+            // The Contacts app cannot keep an empty label; it saves "Phone".
+            let byId = Dictionary(planned.map { ($0["contactId"] as? String ?? "", $0) }, uniquingKeysWith: { a, _ in a })
+            result["viaContactsApp"] = outcome.viaContactsApp.map { id -> [String: Any] in
+                let changes = byId[id]?["changes"] as? [[String: String]] ?? []
+                let empty = contacts.first { $0.identifier == id }?.phoneNumbers.filter { entry in
+                    (entry.label ?? "").isEmpty && changes.contains { $0["from"] == entry.value.stringValue }
+                }.count ?? 0
+                return ["contactId": id, "emptyLabelsNowPhone": empty]
+            }
         }
         if truncated { result["hint"] = "Only the first \(maxNormalizeChanges) contacts were handled. Run again for the rest." }
         JSONOutput.success(result)
@@ -373,17 +337,197 @@ extension ContactsBridge {
         JSONOutput.success(result)
     }
 
+    /// Result of `saveUpdates`.
+    struct SaveOutcome {
+        var saved = 0
+        var failed: [[String: Any]] = []
+        var viaContactsApp: [String] = []
+    }
+
+    /// Save updated contacts: as one request, then one by one when that
+    /// fails, then through the Contacts app (`viaApp`) for contacts the
+    /// framework refuses. Reason: a contact with a note fails with Cocoa error
+    /// 134092 (the save faults in the note, which needs a restricted
+    /// entitlement); the Contacts app can save it, at about 7 s per contact,
+    /// so it stops after `fallbackBudget` to stay inside the bridge timeout.
+    static func saveUpdates(_ items: [(contact: CNMutableContact, viaApp: () -> Bool)], started: Date, into outcome: inout SaveOutcome) {
+        guard !items.isEmpty else { return }
+        let batch = CNSaveRequest()
+        items.forEach { batch.update($0.contact) }
+        if (try? store.execute(batch)) != nil { outcome.saved += items.count; return }
+        for (contact, viaApp) in items {
+            let single = CNSaveRequest()
+            single.update(contact)
+            do {
+                try store.execute(single)
+                outcome.saved += 1
+            } catch {
+                let ns = error as NSError
+                if Date().timeIntervalSince(started) > fallbackBudget {
+                    outcome.failed.append([
+                        "contactId": contact.identifier,
+                        "error": "Not tried: time budget used up. Call again with the remaining IDs; saved contacts are already done.",
+                        "code": "timeBudget",
+                    ])
+                } else if viaApp() {
+                    outcome.saved += 1
+                    outcome.viaContactsApp.append(contact.identifier)
+                } else {
+                    outcome.failed.append([
+                        "contactId": contact.identifier,
+                        "error": ns.localizedDescription,
+                        "code": "\(ns.domain) \(ns.code)",
+                    ])
+                }
+            }
+        }
+    }
+
+    /// Set the label of existing phone numbers, keeping value and order.
+    /// `changesJSON`: [{contactId, phones: [{value, label}]}]; values match by
+    /// digits like normalize_phones. A contact with a number that is missing
+    /// or matches more than once is skipped as a whole.
+    static func setPhoneLabels(changesJSON: String, apply: Bool) async {
+        guard await requestAccess() else { return JSONOutput.error(deniedMessage) }
+        struct Wanted: Decodable { let value: String; let label: String }
+        struct Item: Decodable { let contactId: String; let phones: [Wanted] }
+        let items: [Item]
+        do { items = try JSONDecoder().decode([Item].self, from: Data(changesJSON.utf8)) } catch {
+            return JSONOutput.error("Invalid label changes: \(error.localizedDescription)")
+        }
+        guard (1...maxNormalizeChanges).contains(items.count) else {
+            return JSONOutput.error("Pass 1 to \(maxNormalizeChanges) contacts.")
+        }
+        guard Set(items.map(\.contactId)).count == items.count else {
+            return JSONOutput.error("Each contact may appear only once.")
+        }
+        let keys: [CNKeyDescriptor] = [
+            CNContactIdentifierKey as CNKeyDescriptor,
+            CNContactPhoneNumbersKey as CNKeyDescriptor,
+            CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
+        ]
+        var found: [String: CNContact] = [:]
+        do {
+            for c in try store.unifiedContacts(matching: CNContact.predicateForContacts(withIdentifiers: items.map(\.contactId)), keysToFetch: keys) {
+                found[c.identifier] = c
+            }
+        } catch {
+            return JSONOutput.error("Failed to read contacts: \(error.localizedDescription)")
+        }
+        func readable(_ label: String?) -> String {
+            label.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) } ?? ""
+        }
+        var planned: [[String: Any]] = []
+        var unchanged: [String] = []
+        var failed: [[String: Any]] = []
+        var pending: [(contact: CNMutableContact, labels: [(value: String, label: String)])] = []
+        var outcome = SaveOutcome()
+        let started = Date()
+        func flush() {
+            saveUpdates(pending.map { item in (item.contact, { setPhoneLabelsViaContactsApp(contactId: item.contact.identifier, labels: item.labels) }) },
+                        started: started, into: &outcome)
+            pending = []
+        }
+        for item in items {
+            guard let contact = found[item.contactId] else {
+                failed.append(["contactId": item.contactId, "error": "Contact not found.", "code": "notFound"])
+                continue
+            }
+            var entries = contact.phoneNumbers
+            var changes: [[String: String]] = []
+            var labels: [(value: String, label: String)] = []
+            var problem: [String: Any]?
+            for wanted in item.phones {
+                let label = wanted.label.trimmingCharacters(in: .whitespaces)
+                guard !label.isEmpty, let raw = phoneLabel(label) else {
+                    problem = ["error": "Empty label for \(wanted.value).", "code": "invalidLabel"]; break
+                }
+                let key = PhoneNumbers.key(wanted.value)
+                let hits = entries.indices.filter { key != nil && PhoneNumbers.key(entries[$0].value.stringValue) == key }
+                guard hits.count == 1, let index = hits.first else {
+                    problem = ["error": "\(wanted.value) matches \(hits.count) numbers of this contact; nothing changed.",
+                               "code": hits.isEmpty ? "numberNotFound" : "numberAmbiguous"]
+                    break
+                }
+                let entry = entries[index]
+                guard entry.label != raw else { continue }
+                changes.append(["value": entry.value.stringValue, "previous": readable(entry.label), "label": readable(raw)])
+                labels.append((entry.value.stringValue, raw))
+                entries[index] = CNLabeledValue(label: raw, value: entry.value)
+            }
+            if var problem {
+                problem["contactId"] = item.contactId
+                failed.append(problem)
+                continue
+            }
+            guard !changes.isEmpty else { unchanged.append(item.contactId); continue }
+            planned.append([
+                "contactId": contact.identifier,
+                "name": CNContactFormatter.string(from: contact, style: .fullName) ?? "",
+                "changes": changes,
+            ])
+            guard apply, let mutable = contact.mutableCopy() as? CNMutableContact else { continue }
+            // Reason: replacing each CNLabeledValue keeps its identifier and
+            // position, so value and order stay as they are.
+            mutable.phoneNumbers = contact.phoneNumbers.map { entry in
+                labels.first { $0.value == entry.value.stringValue }.map { entry.settingLabel($0.label) } ?? entry
+            }
+            pending.append((mutable, labels))
+            if pending.count == 50 { flush() }
+        }
+        if apply { flush() }
+        var result: [String: Any] = [
+            "applied": apply,
+            "contactsChanged": planned.count,
+            "planned": planned,
+            "unchanged": unchanged,
+        ]
+        result["failed"] = failed + outcome.failed
+        if apply {
+            result["saved"] = outcome.saved
+            result["viaContactsApp"] = outcome.viaContactsApp
+        }
+        JSONOutput.success(result)
+    }
+
+    /// Set phone labels through the Contacts app, then check the stored
+    /// labels. True only when every label is visible afterwards.
+    private static func setPhoneLabelsViaContactsApp(contactId: String, labels: [(value: String, label: String)]) -> Bool {
+        let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-")
+        guard contactId.unicodeScalars.allSatisfy(safe.contains), !labels.isEmpty else { return false }
+        let lines = labels.map { "if value of ph is \(appleScriptLiteral($0.value)) then set label of ph to \(appleScriptLiteral($0.label))" }
+            .joined(separator: "\n")
+        let script = """
+        tell application "Contacts"
+        set p to person id "\(contactId)"
+        repeat with ph in phones of p
+        \(lines)
+        end repeat
+        save
+        end tell
+        """
+        guard let result = OsascriptRunner.runRaw(script: script, timeout: 40),
+              result.status == 0, !result.timedOut,
+              let stored = try? store.unifiedContact(withIdentifier: contactId, keysToFetch: [CNContactPhoneNumbersKey as CNKeyDescriptor])
+        else { return false }
+        return labels.allSatisfy { want in
+            stored.phoneNumbers.contains { $0.value.stringValue == want.value && $0.label == want.label }
+        }
+    }
+
+    /// AppleScript string literal for `value`.
+    private static func appleScriptLiteral(_ value: String) -> String {
+        "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
     /// Rewrite phone values `from` → `to` through the Contacts app, then check
     /// the stored numbers. True only when every change is visible afterwards.
     private static func setPhonesViaContactsApp(contactId: String, changes: [[String: String]]) -> Bool {
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-")
         guard contactId.unicodeScalars.allSatisfy(safe.contains), !changes.isEmpty else { return false }
-        func literal(_ v: String) -> String {
-            "\"" + v.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
-        }
         let lines = changes.compactMap { c -> String? in
             guard let from = c["from"], let to = c["to"] else { return nil }
-            return "if value of ph is \(literal(from)) then set value of ph to \(literal(to))"
+            return "if value of ph is \(appleScriptLiteral(from)) then set value of ph to \(appleScriptLiteral(to))"
         }.joined(separator: "\n")
         let script = """
         tell application "Contacts"

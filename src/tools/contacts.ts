@@ -141,6 +141,32 @@ export function registerContactsTools(server: McpServer): void {
   );
 
   server.tool(
+    "contacts.set_phone_labels",
+    "Set the labels of existing phone numbers (mobile, home, work, main, iphone, other, or a custom label) without changing the numbers or their order. Numbers match by digits, so 079 … and +41 79 … are the same. A contact whose number is missing or matches more than once is skipped as a whole (failed with code numberNotFound or numberAmbiguous). Without apply: true it only returns the planned changes with previous and new label; show them to the user and apply only after a yes. With apply it returns saved and failed; contacts with a note are saved through the Contacts app (about 7 s each, listed in viaContactsApp), and after about 40 s the rest come back as failed with code timeBudget, so call again with those.",
+    {
+      contacts: z
+        .array(
+          z.object({
+            contactId: z.string().min(1).describe("Contact ID"),
+            phones: z
+              .array(z.object({ value: z.string().min(3).describe("Phone number as stored or in any format"), label: z.string().min(1).max(100).describe("New label") }))
+              .min(1)
+              .max(20),
+          })
+        )
+        .min(1)
+        .max(500)
+        .describe("Contacts with the numbers to relabel (up to 500)"),
+      apply: z.boolean().optional().describe("Save the changes (default false: preview only)"),
+    },
+    async ({ contacts, apply }) => {
+      const args = ["contacts-set-phone-labels", "--changes", JSON.stringify(contacts)];
+      if (apply) args.push("--apply");
+      return text(await safeBridgeData(args, OPERATION_PROFILES.contactsWrite));
+    }
+  );
+
+  server.tool(
     "contacts.list_contacts",
     "List all contacts, sorted by name, with paging (summaries: name, organization, emails, phones). For a full pass page through with offset until hasMore is false; use contacts.read_contact for details.",
     {

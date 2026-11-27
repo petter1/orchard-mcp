@@ -51,7 +51,7 @@ Calendars"), triggered automatically on first use or during setup.
 
 ## Status
 
-Current release: 88 tools across Calendar, Mail, Reminders, Files, System, Numbers,
+Current release: 89 tools across Calendar, Mail, Reminders, Files, System, Numbers,
 Pages, Keynote, Notes, Contacts, and Messages. See [CHANGELOG.md](CHANGELOG.md) for release
 history.
 
@@ -303,6 +303,7 @@ Tool names use underscores for Claude Desktop Chat compatibility.
 - `contacts_update_contact` - Change fields; phones, emails, and URLs are added or removed one by one; returns previous values
 - `contacts_normalize_phones` - Rewrite national numbers as `+41 …` (preview unless `apply: true`)
 - `contacts_list_contacts` - List all contacts sorted by name, with paging (up to 500 per call)
+- `contacts_set_phone_labels` - Set labels of existing phone numbers (mobile, home, work …) with preview; value and order stay
 - `contacts_list_group_members` - List the contacts in a group
 - `contacts_create_group` / `contacts_rename_group` - Groups as categories or pipeline stages
 - `contacts_delete_group` - Delete a group; refuses one with members unless `force` (contacts stay)
@@ -415,6 +416,7 @@ apple-bridge contacts-group-create
 apple-bridge contacts-group-rename
 apple-bridge contacts-group-delete
 apple-bridge contacts-list
+apple-bridge contacts-set-phone-labels
 apple-bridge contacts-group-members
 apple-bridge contacts-group-add
 apple-bridge contacts-group-remove

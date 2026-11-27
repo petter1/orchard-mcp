@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `contacts.set_phone_labels` sets the labels of existing phone numbers (mobile, home, work …) with a preview, keeping value and order; numbers match by digits, missing or ambiguous numbers skip the contact. Contacts with a note go through the Contacts app.
 - `contacts.list_contacts` lists all contacts sorted by name, up to 500 per call with paging, for full passes such as duplicate checks.
 - Source builds sign `AppleBridge.app` with a stable local identity (`ORCHARD_SIGNING_IDENTITY`, default `Orchard lokal`) when the keychain has one, so macOS keeps its permission grants across rebuilds. Without it the build signs ad hoc as before.
 - **Contacts editing and groups** (`contacts_create_contact`, `contacts_update_contact`, `contacts_normalize_phones`, `contacts_list_group_members`, `contacts_create_group`, `contacts_rename_group`, `contacts_delete_group`, `contacts_add_to_group`, `contacts_remove_from_group`): sort contacts CRM-style with groups as categories or pipeline stages. Updates change only given fields, add or remove phones, emails, and URLs one by one (phones match in any format), and return the previous values. `normalize_phones` rewrites `079 …`, `0041 …`, and `+41 (0)79 …` as `+41 79 …` and previews unless `apply: true`. Contacts are never deleted; a group with members is deleted only with `force` (contacts stay). `contacts_read_contact` now lists the contact's groups and department. New `contactsWrite` safety profile.
