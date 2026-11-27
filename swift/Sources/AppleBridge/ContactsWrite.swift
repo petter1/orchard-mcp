@@ -121,7 +121,7 @@ extension ContactsBridge {
         }
 
         var planned: [[String: Any]] = []
-        var pending: [CNMutableContact] = []
+        var pending: [(contact: CNMutableContact, changes: [[String: String]])] = []
         var saved = 0
         var failed: [[String: Any]] = []
         var truncated = false
@@ -132,9 +132,9 @@ extension ContactsBridge {
             guard !pending.isEmpty else { return }
             defer { pending = [] }
             let batch = CNSaveRequest()
-            pending.forEach { batch.update($0) }
+            pending.forEach { batch.update($0.contact) }
             if (try? store.execute(batch)) != nil { saved += pending.count; return }
-            for contact in pending {
+            for (contact, changes) in pending {
                 let single = CNSaveRequest()
                 single.update(contact)
                 do {
@@ -142,6 +142,13 @@ extension ContactsBridge {
                     saved += 1
                 } catch {
                     let ns = error as NSError
+                    // Reason: a contact with a note fails with Cocoa error
+                    // 134092 (the save faults in the note, which needs a
+                    // restricted entitlement). The Contacts app can save it.
+                    if setPhonesViaContactsApp(contactId: contact.identifier, changes: changes) {
+                        saved += 1
+                        continue
+                    }
                     failed.append([
                         "contactId": contact.identifier,
                         "error": ns.localizedDescription,
@@ -167,7 +174,7 @@ extension ContactsBridge {
             ])
             guard apply, let mutable = contact.mutableCopy() as? CNMutableContact else { continue }
             mutable.phoneNumbers = rewritten
-            pending.append(mutable)
+            pending.append((mutable, changes))
             if pending.count == 50 { flush() }
         }
         if apply { flush() }
@@ -342,6 +349,35 @@ extension ContactsBridge {
                 : "Removal did not take effect, also not through the Contacts app. Allow apple-bridge to control Contacts (System Settings > Privacy & Security > Automation) or change it in the Contacts app."
         }
         JSONOutput.success(result)
+    }
+
+    /// Rewrite phone values `from` → `to` through the Contacts app, then check
+    /// the stored numbers. True only when every change is visible afterwards.
+    private static func setPhonesViaContactsApp(contactId: String, changes: [[String: String]]) -> Bool {
+        let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-")
+        guard contactId.unicodeScalars.allSatisfy(safe.contains), !changes.isEmpty else { return false }
+        func literal(_ v: String) -> String {
+            "\"" + v.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        }
+        let lines = changes.compactMap { c -> String? in
+            guard let from = c["from"], let to = c["to"] else { return nil }
+            return "if value of ph is \(literal(from)) then set value of ph to \(literal(to))"
+        }.joined(separator: "\n")
+        let script = """
+        tell application "Contacts"
+        set p to person id "\(contactId)"
+        repeat with ph in phones of p
+        \(lines)
+        end repeat
+        save
+        end tell
+        """
+        guard let result = OsascriptRunner.runRaw(script: script, timeout: 40),
+              result.status == 0, !result.timedOut,
+              let stored = try? store.unifiedContact(withIdentifier: contactId, keysToFetch: [CNContactPhoneNumbersKey as CNKeyDescriptor])
+        else { return false }
+        let values = Set(stored.phoneNumbers.map { $0.value.stringValue })
+        return changes.allSatisfy { values.contains($0["to"] ?? "") && !values.contains($0["from"] ?? "") }
     }
 
     /// Reason: CNSaveRequest.removeMember saves without error but leaves the
