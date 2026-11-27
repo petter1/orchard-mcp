@@ -866,7 +866,9 @@ enum MailBridge {
                 get name of mailbox "\(escapeForAppleScript(name))" of acct
                 return "EXISTS"
             end try
-            tell acct to make new mailbox with properties {name:"\(escapeForAppleScript(name))"}
+            -- Reason: sending "make" to the account object fails with -10000
+            -- in current Mail.app; only the "at acct" form works.
+            make new mailbox with properties {name:"\(escapeForAppleScript(name))"} at acct
             return "CREATED"
         end tell
         """

@@ -294,3 +294,13 @@ describe("mail.export_message several messages into one PDF (#15)", () => {
     assert.match(command, /At most 20 --id values/);
   });
 });
+
+describe("mail.create_mailbox AppleScript (#2)", () => {
+  // Reason: live test 28.11.: "tell acct to make new mailbox" fails in
+  // Mail.app with "AppleEvent handler failed (-10000)"; "at acct" works.
+  it("creates the mailbox with 'make new mailbox ... at acct'", () => {
+    const body = swiftFunctionBody("createMailbox");
+    assert.match(body, /make new mailbox with properties \{name:.*\} at acct/);
+    assert.doesNotMatch(body, /tell acct to make new mailbox/);
+  });
+});
