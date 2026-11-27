@@ -194,12 +194,23 @@ enum ContactsBridge {
             "name": CNContactFormatter.string(from: c, style: .fullName) ?? "",
             "organization": c.organizationName,
             "emails": c.emailAddresses.map { $0.value as String },
-            "phones": c.phoneNumbers.map { $0.value.stringValue }
+            "phones": c.phoneNumbers.map { $0.value.stringValue },
+            // Parallel to "phones"; "" for a number without label.
+            "phoneLabels": c.phoneNumbers.map { readableLabel($0.label) },
+            "addressLabels": c.isKeyAvailable(CNContactPostalAddressesKey)
+                ? c.postalAddresses.map { readableLabel($0.label) } : []
         ]
+    }
+
+    static func readableLabel(_ label: String?) -> String {
+        label.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) } ?? ""
     }
 
     static func fullDetail(for c: CNContact) -> [String: Any] {
         var dict = summary(for: c)
+        // The labeled "phones" and "addresses" below carry the labels.
+        dict["phoneLabels"] = nil
+        dict["addressLabels"] = nil
         dict["givenName"] = c.givenName
         dict["middleName"] = c.middleName
         dict["familyName"] = c.familyName

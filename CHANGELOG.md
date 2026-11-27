@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Contact summaries (`contacts.list_contacts`, `contacts.search`, `contacts.list_group_members`) include `phoneLabels` parallel to `phones` and `addressLabels`.
 - `contacts.set_phone_labels` sets the labels of existing phone numbers (mobile, home, work …) with a preview, keeping value and order; numbers match by digits, missing or ambiguous numbers skip the contact. Contacts with a note go through the Contacts app.
 - `contacts.list_contacts` lists all contacts sorted by name, up to 500 per call with paging, for full passes such as duplicate checks.
 - Source builds sign `AppleBridge.app` with a stable local identity (`ORCHARD_SIGNING_IDENTITY`, default `Orchard lokal`) when the keychain has one, so macOS keeps its permission grants across rebuilds. Without it the build signs ad hoc as before.
