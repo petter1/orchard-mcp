@@ -96,7 +96,7 @@ Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` 
 
 | Phase | Inhalt | Status |
 |---|---|---|
-| 1 Setup | Fork ✅ 13.11. · Build + Tests auf dem Mac ✅ 20.11. (153/153) · Bugs #8 und #10 ✅ 20.11. (Branches, nicht gepusht) · Claude-Code-Config (user scope in `~/.claude.json`) zeigt auf den lokalen Build ✅ 27.11. (88 Tools über MCP geprüft). Claude Desktop hat keinen Orchard-Eintrag. | ✅ 27.11.2026 |
+| 1 Setup | Fork ✅ 13.11. · Build + Tests auf dem Mac ✅ 20.11. (153/153) · Bugs #8 und #10 ✅ 20.11. (Branches, nicht gepusht) · Claude-Code-Config (user scope in `~/.claude.json`) zeigt auf den lokalen Build ✅ 27.11. (88 Tools über MCP geprüft) · offen: Claude Desktop (normale Chats), dort fehlt der Orchard-Eintrag in `claude_desktop_config.json` ganz | grösstenteils erledigt 27.11.2026 |
 | 2a Mail | #1, #2 | ✅ 20.11.2026 (Branch, live nur ohne echte Verschiebung getestet) |
 | 2b Mail | #3, #4, #7 | ✅ 20.11.2026 (Branches) |
 | 2c Mail | #14, #15, #16, #17 | ✅ 27.11.2026 (offen nur: mehrere Mails in ein PDF) |
@@ -202,7 +202,7 @@ Entscheid 27.11.2026: **iMessage als Orchard-Eigenbau (b)**, dabei von (a) lerne
 - Übernommen aus anipottsbuilds/imessage-mcp (MIT): Aufbau von `attributedBody` (typedstream, zwei Root-Präfixe, Längen-Codierung), begrenzter Leser ohne Objekt-Instanzierung, Pflichtspalten prüfen statt Schema annehmen, Datum in Sekunden oder Nanosekunden ab 2001, `￼` als Anhang-Platzhalter, `busy_timeout`, klare Meldung bei fehlendem Vollzugriff.
 - Eigene Entscheide: Tapbacks und Gruppen-Ereignisse ausgeblendet; Anhänge nur Name + Typ, nie Pfade; Kontaktnamen nur, wenn der Kontaktzugriff schon erteilt ist (nie nachfragen); Suche dekodiert höchstens die neuesten 20 000 Nachrichten im Fenster und meldet sonst `partial`.
 - Tests mit synthetischer `chat.db` (Blobs von Apples `NSArchiver`, also gegen Foundation geprüft), keine echten Chats im Repo. Datei bleibt nach allen Aufrufen bitgleich.
-- **Offen:** Live-Test mit der echten `chat.db`. Dafür muss der Besitzer `AppleBridge.app` den Festplattenvollzugriff geben (Systemeinstellungen > Datenschutz & Sicherheit > Festplattenvollzugriff > +). Achtung: Die Claude-Konfiguration nutzt heute noch die globale npm-Installation (Phase 1 offen), deren `AppleBridge.app` liegt an einem anderen Pfad als der lokale Build. Die Fehlermeldung nennt den genauen Pfad.
+- **Offen:** Live-Test mit der echten `chat.db`. Dafür muss der Besitzer `AppleBridge.app` den Festplattenvollzugriff geben (Systemeinstellungen > Datenschutz & Sicherheit > Festplattenvollzugriff > +). Live-Test ✅ 27.11. (siehe Phase 6). Claude Code nutzt seit 27.11. den lokalen Build, die Freigabe gilt also für `swift/.build/AppleBridge.app`.
 - Nicht übernommen (bewusst): Volltext-Index/Cache, Datenschutz-Modi, Bilder ausliefern, Änderungs-Feed, Bearbeitungshistorie. Bei Bedarf später.
 
 Nächster Schritt: Live-Test iMessage; Entscheid des Besitzers zu den Bridges auf der Synapse (Matrix).
