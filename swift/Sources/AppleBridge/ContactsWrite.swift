@@ -61,6 +61,7 @@ extension ContactsBridge {
     }
 
     static func updateContact(id: String, changesJSON: String) async {
+        let deadline = ContactsAppDeadline()
         guard await requestAccess() else { return JSONOutput.error(deniedMessage) }
         guard let changes = decodeChanges(changesJSON) else { return }
         let existing: CNContact
@@ -84,7 +85,7 @@ extension ContactsBridge {
             // Reason: a contact with a note fails with Cocoa error 134092 (see
             // saveUpdates); the Contacts app can save it.
             let ns = error as NSError
-            if let reason = updateViaContactsApp(existing: existing, changed: contact) {
+            if let reason = updateViaContactsApp(existing: existing, changed: contact, deadline: deadline) {
                 return JSONOutput.error("Failed to update contact: \(ns.localizedDescription) (\(ns.domain) \(ns.code)); Contacts app: \(reason)")
             }
             viaContactsApp = true
@@ -105,7 +106,7 @@ extension ContactsBridge {
     /// Write the difference between `existing` and `changed` through the
     /// Contacts app, then read the contact back. Nil when the stored contact
     /// matches `changed` in every field update_contact can touch, else why not.
-    private static func updateViaContactsApp(existing: CNContact, changed: CNMutableContact) -> String? {
+    private static func updateViaContactsApp(existing: CNContact, changed: CNMutableContact, deadline: ContactsAppDeadline) -> String? {
         let id = existing.identifier
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-")
         guard id.unicodeScalars.allSatisfy(safe.contains) else { return "unexpected contact ID" }
@@ -154,22 +155,25 @@ extension ContactsBridge {
         save
         end tell
         """
-        guard let result = OsascriptRunner.runRaw(script: script, timeout: 40) else { return "osascript did not start" }
-        if result.timedOut { return "timed out" }
-        if result.status != 0 { return result.stderr.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let run = runInContactsApp(script, deadline: deadline)
+        // Reason: read back also after a timeout or error; the Contacts app
+        // may have saved anyway.
         guard let stored = try? store.unifiedContact(withIdentifier: id, keysToFetch: defaultKeys) else { return "contact not readable afterwards" }
         let want = fullDetail(for: changed), have = fullDetail(for: stored)
         let differing = want.keys.filter { !isEqual(want[$0], have[$0]) }.sorted()
-        return differing.isEmpty ? nil : "saved, but these fields differ afterwards: \(differing.joined(separator: ", "))"
+        switch ContactsAppVerdict.of(run, stored: differing.isEmpty, fallbackCode: "contactsApp") {
+        case .saved: return nil
+        case .failed(let code, let error):
+            if run == .ok { return "saved, but these fields differ afterwards: \(differing.joined(separator: ", "))" }
+            return "\(error) (\(code))"
+        }
     }
-
-    /// Seconds of a call after which no more contacts go through the
-    /// Contacts app (bridge timeout is 60 s).
-    private static let fallbackBudget: TimeInterval = 40
 
     /// Rewrite national numbers (0…, 00…, +41 (0)…) as +<country> …. Without
     /// `apply` only the planned changes are returned.
     static func normalizePhones(countryCode: String, groupId: String?, contactIds: [String], apply: Bool) async {
+        // Reason: the time budget counts from the call's start, not from the first save.
+        let deadline = ContactsAppDeadline()
         guard await requestAccess() else { return JSONOutput.error(deniedMessage) }
         let code = countryCode.filter(\.isNumber)
         guard (1...3).contains(code.count) else {
@@ -199,10 +203,11 @@ extension ContactsBridge {
         var pending: [(contact: CNMutableContact, changes: [[String: String]])] = []
         var outcome = SaveOutcome()
         var truncated = false
-        let started = Date()
         func flush() {
-            saveUpdates(pending.map { item in (item.contact, { setPhonesViaContactsApp(contactId: item.contact.identifier, changes: item.changes) }) },
-                        started: started, into: &outcome)
+            saveUpdates(pending.map { item in
+                let id = item.contact.identifier
+                return (item.contact, phonesScript(contactId: id, changes: item.changes), { phonesStored(contactId: id, changes: item.changes) })
+            }, deadline: deadline, into: &outcome)
             pending = []
         }
         for contact in contacts {
@@ -349,6 +354,7 @@ extension ContactsBridge {
     /// Add or remove contacts in one group. Contacts already in (or not in)
     /// the group are reported, not treated as errors.
     static func changeMembership(groupId: String, contactIds: [String], add: Bool) async {
+        let deadline = ContactsAppDeadline()
         guard await requestAccess() else { return JSONOutput.error(deniedMessage) }
         let ids = Array(NSOrderedSet(array: contactIds)) as? [String] ?? contactIds
         guard !ids.isEmpty, ids.count <= maxGroupBatch else {
@@ -388,7 +394,11 @@ extension ContactsBridge {
         }
         var after = Set((try? memberIds(of: groupId)) ?? [])
         var failed = requested.filter { after.contains($0) != add }
-        if !add, !failed.isEmpty, removeViaContactsApp(groupId: groupId, contactIds: failed) {
+        var removalRun: ContactsAppRun?
+        if !add, !failed.isEmpty {
+            // Reason: read back after every run; a timed-out script may
+            // still have removed some members.
+            removalRun = removeViaContactsApp(groupId: groupId, contactIds: failed, deadline: deadline)
             after = Set((try? memberIds(of: groupId)) ?? [])
             failed = requested.filter { after.contains($0) }
         }
@@ -403,6 +413,8 @@ extension ContactsBridge {
             result["failed"] = failed
             result["hint"] = add
                 ? "Contacts saved the change but the membership did not follow. Change it in the Contacts app."
+                : removalRun == .timedOut
+                ? "The Contacts app did not finish in time (contactsAppTimeout). Call again with the failed IDs."
                 : "Removal did not take effect, also not through the Contacts app. Allow apple-bridge to control Contacts (System Settings > Privacy & Security > Automation) or change it in the Contacts app."
         }
         JSONOutput.success(result)
@@ -419,14 +431,16 @@ extension ContactsBridge {
     /// fails, then through the Contacts app (`viaApp`) for contacts the
     /// framework refuses. Reason: a contact with a note fails with Cocoa error
     /// 134092 (the save faults in the note, which needs a restricted
-    /// entitlement); the Contacts app can save it, at about 7 s per contact,
-    /// so it stops after `fallbackBudget` to stay inside the bridge timeout.
-    static func saveUpdates(_ items: [(contact: CNMutableContact, viaApp: () -> Bool)], started: Date, into outcome: inout SaveOutcome) {
+    /// entitlement); the Contacts app can save it (`script`), at about 7 s per
+    /// contact, within `deadline` to stay inside the bridge timeout. After
+    /// each script `isStored` reads the contact back, and that decides.
+    static func saveUpdates(_ items: [(contact: CNMutableContact, script: String?, isStored: () -> Bool)],
+                            deadline: ContactsAppDeadline, into outcome: inout SaveOutcome) {
         guard !items.isEmpty else { return }
         let batch = CNSaveRequest()
         items.forEach { batch.update($0.contact) }
         if (try? store.execute(batch)) != nil { outcome.saved += items.count; return }
-        for (contact, viaApp) in items {
+        for (contact, script, isStored) in items {
             let single = CNSaveRequest()
             single.update(contact)
             do {
@@ -434,21 +448,27 @@ extension ContactsBridge {
                 outcome.saved += 1
             } catch {
                 let ns = error as NSError
-                if Date().timeIntervalSince(started) > fallbackBudget {
+                let frameworkCode = "\(ns.domain) \(ns.code)"
+                guard let script else {
+                    outcome.failed.append(["contactId": contact.identifier, "error": ns.localizedDescription, "code": frameworkCode])
+                    continue
+                }
+                guard deadline.mayStart else {
                     outcome.failed.append([
                         "contactId": contact.identifier,
                         "error": "Not tried: time budget used up. Call again with the remaining IDs; saved contacts are already done.",
                         "code": "timeBudget",
                     ])
-                } else if viaApp() {
+                    continue
+                }
+                let run = runInContactsApp(script, deadline: deadline)
+                switch ContactsAppVerdict.of(run, stored: isStored(), fallbackCode: frameworkCode) {
+                case .saved:
                     outcome.saved += 1
                     outcome.viaContactsApp.append(contact.identifier)
-                } else {
-                    outcome.failed.append([
-                        "contactId": contact.identifier,
-                        "error": ns.localizedDescription,
-                        "code": "\(ns.domain) \(ns.code)",
-                    ])
+                case .failed(let code, let error):
+                    outcome.failed.append(["contactId": contact.identifier, "error": error, "code": code,
+                                           "frameworkError": ns.localizedDescription])
                 }
             }
         }
@@ -459,6 +479,7 @@ extension ContactsBridge {
     /// digits like normalize_phones. A contact with a number that is missing
     /// or matches more than once is skipped as a whole.
     static func setPhoneLabels(changesJSON: String, apply: Bool) async {
+        let deadline = ContactsAppDeadline()
         guard await requestAccess() else { return JSONOutput.error(deniedMessage) }
         struct Wanted: Decodable { let value: String; let label: String }
         struct Item: Decodable { let contactId: String; let phones: [Wanted] }
@@ -493,10 +514,11 @@ extension ContactsBridge {
         var failed: [[String: Any]] = []
         var pending: [(contact: CNMutableContact, labels: [(value: String, label: String)])] = []
         var outcome = SaveOutcome()
-        let started = Date()
         func flush() {
-            saveUpdates(pending.map { item in (item.contact, { setPhoneLabelsViaContactsApp(contactId: item.contact.identifier, labels: item.labels) }) },
-                        started: started, into: &outcome)
+            saveUpdates(pending.map { item in
+                let id = item.contact.identifier
+                return (item.contact, phoneLabelsScript(contactId: id, labels: item.labels), { phoneLabelsStored(contactId: id, labels: item.labels) })
+            }, deadline: deadline, into: &outcome)
             pending = []
         }
         for item in items {
@@ -561,11 +583,19 @@ extension ContactsBridge {
         JSONOutput.success(result)
     }
 
-    /// Set phone labels through the Contacts app, then check the stored
-    /// labels. True only when every label is visible afterwards.
-    private static func setPhoneLabelsViaContactsApp(contactId: String, labels: [(value: String, label: String)]) -> Bool {
+    /// Run a Contacts-app script with the time left in `deadline`.
+    static func runInContactsApp(_ script: String, deadline: ContactsAppDeadline) -> ContactsAppRun {
+        guard let result = OsascriptRunner.runRaw(script: script, timeout: deadline.scriptTimeout) else { return .failed("osascript did not start") }
+        if result.timedOut { return .timedOut }
+        if result.status != 0 { return .failed(result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return .ok
+    }
+
+    /// AppleScript that sets phone labels in the Contacts app; nil for an
+    /// unexpected contact ID.
+    private static func phoneLabelsScript(contactId: String, labels: [(value: String, label: String)]) -> String? {
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-")
-        guard contactId.unicodeScalars.allSatisfy(safe.contains), !labels.isEmpty else { return false }
+        guard contactId.unicodeScalars.allSatisfy(safe.contains), !labels.isEmpty else { return nil }
         let lines = labels.map { "if value of ph is \(appleScriptLiteral($0.value)) then set label of ph to \(appleScriptLiteral($0.label))" }
             .joined(separator: "\n")
         let script = """
@@ -577,9 +607,12 @@ extension ContactsBridge {
         save
         end tell
         """
-        guard let result = OsascriptRunner.runRaw(script: script, timeout: 40),
-              result.status == 0, !result.timedOut,
-              let stored = try? store.unifiedContact(withIdentifier: contactId, keysToFetch: [CNContactPhoneNumbersKey as CNKeyDescriptor])
+        return script
+    }
+
+    /// True when every wanted label is stored.
+    private static func phoneLabelsStored(contactId: String, labels: [(value: String, label: String)]) -> Bool {
+        guard let stored = try? store.unifiedContact(withIdentifier: contactId, keysToFetch: [CNContactPhoneNumbersKey as CNKeyDescriptor])
         else { return false }
         return labels.allSatisfy { want in
             stored.phoneNumbers.contains { $0.value.stringValue == want.value && $0.label == want.label }
@@ -591,11 +624,11 @@ extension ContactsBridge {
         "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
-    /// Rewrite phone values `from` → `to` through the Contacts app, then check
-    /// the stored numbers. True only when every change is visible afterwards.
-    private static func setPhonesViaContactsApp(contactId: String, changes: [[String: String]]) -> Bool {
+    /// AppleScript that rewrites phone values `from` → `to` in the Contacts
+    /// app; nil for an unexpected contact ID.
+    private static func phonesScript(contactId: String, changes: [[String: String]]) -> String? {
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-")
-        guard contactId.unicodeScalars.allSatisfy(safe.contains), !changes.isEmpty else { return false }
+        guard contactId.unicodeScalars.allSatisfy(safe.contains), !changes.isEmpty else { return nil }
         let lines = changes.compactMap { c -> String? in
             guard let from = c["from"], let to = c["to"] else { return nil }
             return "if value of ph is \(appleScriptLiteral(from)) then set value of ph to \(appleScriptLiteral(to))"
@@ -609,9 +642,12 @@ extension ContactsBridge {
         save
         end tell
         """
-        guard let result = OsascriptRunner.runRaw(script: script, timeout: 40),
-              result.status == 0, !result.timedOut,
-              let stored = try? store.unifiedContact(withIdentifier: contactId, keysToFetch: [CNContactPhoneNumbersKey as CNKeyDescriptor])
+        return script
+    }
+
+    /// True when every rewritten value is stored and no old one is left.
+    private static func phonesStored(contactId: String, changes: [[String: String]]) -> Bool {
+        guard let stored = try? store.unifiedContact(withIdentifier: contactId, keysToFetch: [CNContactPhoneNumbersKey as CNKeyDescriptor])
         else { return false }
         let values = Set(stored.phoneNumbers.map { $0.value.stringValue })
         return changes.allSatisfy { values.contains($0["to"] ?? "") && !values.contains($0["from"] ?? "") }
@@ -619,14 +655,14 @@ extension ContactsBridge {
 
     /// Reason: CNSaveRequest.removeMember saves without error but leaves the
     /// membership in place (seen live 27.11., also with the stored cards);
-    /// the Contacts app's AppleScript `remove … from …` works. Returns false
-    /// when the script could not run (no Automation grant, timeout).
-    private static func removeViaContactsApp(groupId: String, contactIds: [String]) -> Bool {
+    /// the Contacts app's AppleScript `remove … from …` works. The caller
+    /// reads the membership back afterwards.
+    private static func removeViaContactsApp(groupId: String, contactIds: [String], deadline: ContactsAppDeadline) -> ContactsAppRun {
         // IDs come from the caller; allow only the characters Contacts uses so
         // nothing can break out of the AppleScript string literals.
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-")
         let ids = [groupId] + contactIds
-        guard ids.allSatisfy({ $0.unicodeScalars.allSatisfy(safe.contains) }) else { return false }
+        guard ids.allSatisfy({ $0.unicodeScalars.allSatisfy(safe.contains) }) else { return .failed("unexpected ID") }
         let removals = contactIds.map { "remove person id \"\($0)\" from g" }.joined(separator: "\n")
         let script = """
         tell application "Contacts"
@@ -635,8 +671,7 @@ extension ContactsBridge {
         save
         end tell
         """
-        guard let result = OsascriptRunner.runRaw(script: script, timeout: 40) else { return false }
-        return result.status == 0 && !result.timedOut
+        return runInContactsApp(script, deadline: deadline)
     }
 
     /// Groups that contain `contactId`, for contacts-read.
