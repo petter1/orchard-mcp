@@ -74,8 +74,13 @@ export function dayOf(value: string, label: string): string {
   throw new Error(`${label} must be a date (YYYY-MM-DD) for all-day events, got "${value}".`);
 }
 
-/** Day granularity for IMAP SINCE/BEFORE: keep the local calendar day. */
-export function imapDay(value: string, label: string): string {
+/** Local calendar day of a date or datetime (IMAP SINCE/BEFORE, RRULE UNTIL). */
+export function localDayOf(value: string, label: string): string {
   if (isDateOnly(value)) return value;
   return localDay(parse(value, label));
+}
+
+/** RFC 5545 UTC stamp, e.g. 20261231T225959Z. */
+export function utcBasic(date: Date): string {
+  return date.toISOString().replace(/\.\d{3}/, "").replace(/[-:]/g, "");
 }

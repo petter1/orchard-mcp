@@ -4,7 +4,7 @@ import { MAIL_BATCH_MAX_IDS, normalizeMailboxPath } from "../mailSafety.js";
 import { OPERATION_PROFILES } from "../safety.js";
 import type { IcloudCaller } from "./client.js";
 import { decodeMessageId, encodeMessageId, type MessageRef } from "./ids.js";
-import { imapDay } from "./time.js";
+import { localDayOf } from "./time.js";
 import { jsonText } from "./util.js";
 
 const READ = OPERATION_PROFILES.icloudMailRead;
@@ -259,8 +259,8 @@ export function registerIcloudMailTools(server: McpServer, call: IcloudCaller): 
     async ({ account, mailbox, since, before, limit, offset }) => {
       checkAccount(account);
       const criteria: Record<string, unknown> = { mailbox };
-      if (since) criteria.since = imapDay(since, "since");
-      if (before) criteria.before = imapDay(before, "before");
+      if (since) criteria.since = localDayOf(since, "since");
+      if (before) criteria.before = localDayOf(before, "before");
       const lim = limit ?? 20;
       const off = offset ?? 0;
       const { messages, hasMore } = await pageMessages(call, criteria, lim, off);

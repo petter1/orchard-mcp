@@ -148,6 +148,44 @@ describe("linux calendar mapping", () => {
     assert.equal(calls[1].args.end, "2026-12-01T11:00:00");
   });
 
+  it("creates series with an RFC 5545 RRULE, like recurrence on macOS", async () => {
+    const { tool, calls } = await linuxClient({ create_event: (a) => ({ uid: "s-1", title: a.title }) });
+    await tool("calendar_create_event", {
+      calendarId: CAL, title: "Standup", start: "2026-12-01T09:00", recurrence: { frequency: "daily", count: 3 },
+    });
+    assert.equal(calls[0].args.rrule, "FREQ=DAILY;COUNT=3");
+    await tool("calendar_create_event", {
+      calendarId: CAL, title: "Sync", start: "2026-12-01T09:00", recurrence: { frequency: "weekly", interval: 2, until: "2026-12-31" },
+    });
+    // Reason: until is the last day, inclusive -> 23:59:59 local, sent in UTC.
+    const lastSecond = new Date(2026, 11, 31, 23, 59, 59).toISOString().replace(/\.\d{3}/, "").replace(/[-:]/g, "");
+    assert.match(lastSecond, /^\d{8}T\d{6}Z$/);
+    assert.equal(calls[1].args.rrule, `FREQ=WEEKLY;INTERVAL=2;UNTIL=${lastSecond}`);
+    await tool("calendar_create_event", {
+      calendarId: CAL, title: "Pay day", start: "2026-12-25", allDay: true, recurrence: { frequency: "monthly", until: "2027-06-25" },
+    });
+    assert.equal(calls[2].args.rrule, "FREQ=MONTHLY;UNTIL=20270625");
+    await tool("calendar_create_event", { calendarId: CAL, title: "Once", start: "2026-12-01T09:00" });
+    assert.equal(calls[3].args.rrule, undefined);
+  });
+
+  it("validates recurrence before calling icloud-mcp", async () => {
+    const { tool, calls } = await linuxClient({ create_event: (a) => ({ uid: "s-1", title: a.title }) });
+    const base = { calendarId: CAL, title: "x", start: "2026-12-01T09:00" };
+    await assert.rejects(tool("calendar_create_event", { ...base, recurrence: { frequency: "daily", count: 3, until: "2026-12-31" } }), /count or until/);
+    await assert.rejects(tool("calendar_create_event", { ...base, recurrence: { frequency: "daily", interval: 0 } }));
+    await assert.rejects(tool("calendar_create_event", { ...base, recurrence: { frequency: "hourly" } }));
+    await assert.rejects(tool("calendar_create_event", { ...base, recurrence: { frequency: "daily", until: "someday" } }), /Invalid recurrence.until/);
+    assert.equal(calls.length, 0);
+  });
+
+  it("refuses an empty window and explains the exclusive end", async () => {
+    const { tool, calls } = await linuxClient({ search_events: () => events });
+    await assert.rejects(tool("calendar_list_events", { start: "2026-11-28", end: "2026-11-28" }), /end is exclusive/);
+    await assert.rejects(tool("calendar_search", { query: "x", start: "2026-11-28", end: "2026-11-28" }), /end is exclusive/);
+    assert.equal(calls.length, 0);
+  });
+
   it("refuses an ambiguous change to a recurring event", async () => {
     const { tool, calls } = await linuxClient({
       get_event: () => ({ uid: "e1", start: "2026-11-18T09:00:00+01:00", end: "2026-11-18T09:15:00+01:00", recurrence: "FREQ=DAILY", etag: '"1"' }),

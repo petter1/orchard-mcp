@@ -2,7 +2,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { assertIsoDateRangeWithinDays } from "../resourceGuards.js";
 import { OPERATION_PROFILES } from "../safety.js";
-import { MAX_CALENDAR_RANGE_DAYS, detailSchema, formatEvents } from "../tools/calendar.js";
+import {
+  MAX_CALENDAR_RANGE_DAYS,
+  detailSchema,
+  formatEvents,
+  recurrenceSchema,
+  type Recurrence,
+} from "../tools/calendar.js";
 import type { IcloudCaller } from "./client.js";
 import { decodeEventId, encodeEventId } from "./ids.js";
 import {
@@ -11,8 +17,10 @@ import {
   daysBetween,
   durationMs,
   localDay,
+  localDayOf,
   rangeBound,
   shiftTime,
+  utcBasic,
 } from "./time.js";
 import { jsonText } from "./util.js";
 
@@ -129,6 +137,27 @@ async function locate(
   return { ref, event, target };
 }
 
+/**
+ * Orchard recurrence -> RFC 5545 RRULE value for icloud-mcp. until names the
+ * last day (inclusive), as on macOS: all-day series end on that DATE (UNTIL
+ * must match DTSTART's value type), timed series at 23:59:59 local, in UTC.
+ */
+export function recurrenceToRRule(recurrence: NonNullable<Recurrence>, allDay: boolean): string {
+  const parts = [`FREQ=${recurrence.frequency.toUpperCase()}`];
+  if (recurrence.interval !== undefined) parts.push(`INTERVAL=${recurrence.interval}`);
+  if (recurrence.count !== undefined) parts.push(`COUNT=${recurrence.count}`);
+  if (recurrence.until !== undefined) {
+    const day = localDayOf(recurrence.until, "recurrence.until");
+    if (allDay) {
+      parts.push(`UNTIL=${day.replace(/-/g, "")}`);
+    } else {
+      const [y, m, d] = day.split("-").map(Number);
+      parts.push(`UNTIL=${utcBasic(new Date(y, m - 1, d, 23, 59, 59))}`);
+    }
+  }
+  return parts.join(";");
+}
+
 const eventFields = {
   title: z.string().min(1).optional().describe("Event title"),
   start: z
@@ -221,15 +250,16 @@ export function registerIcloudCalendarTools(server: McpServer, call: IcloudCalle
 
   server.tool(
     "calendar.create_event",
-    "Create an iCloud calendar event. calendarId is required on Linux (from calendar_list_calendars). Requires the calendar.write permission in icloud-mcp.",
+    "Create an iCloud calendar event, optionally as a series (recurrence). calendarId is required on Linux (from calendar_list_calendars). Requires the calendar.write permission in icloud-mcp.",
     {
       calendarId: z.string().min(1).describe("Calendar id from calendar_list_calendars"),
       ...eventFields,
       title: z.string().min(1).describe("Event title"),
       start: eventFields.start.unwrap(),
       allDay: z.boolean().optional().describe("All-day event"),
+      recurrence: recurrenceSchema,
     },
-    async ({ calendarId, title, start, end, allDay, location, notes, url }) => {
+    async ({ calendarId, title, start, end, allDay, location, notes, url, recurrence }) => {
       const request: Record<string, unknown> = { calendar: calendarId, title };
       if (allDay) {
         const first = dayOf(start, "start");
@@ -243,6 +273,7 @@ export function registerIcloudCalendarTools(server: McpServer, call: IcloudCalle
       if (location) request.location = location;
       if (notes) request.notes = notes;
       if (url) request.url = url;
+      if (recurrence) request.rrule = recurrenceToRRule(recurrence, Boolean(allDay));
       const data = (await call("create_event", request, WRITE)) as Record<string, unknown>;
       const uid = typeof data?.uid === "string" ? data.uid : undefined;
       return jsonText(uid ? { id: encodeEventId({ calendar: calendarId, uid }), ...data } : data);
