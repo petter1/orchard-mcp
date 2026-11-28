@@ -32,11 +32,15 @@ On Linux, Orchard has no host apps to protect; Calendar, Contacts, and Mail go
 to iCloud through an `icloud-mcp` child process. The same guardrails apply:
 
 - Every call runs through `runWithOperationProfile` with the `icloudCalendarRead`,
-  `icloudCalendarWrite`, `icloudContactsRead`, `icloudMailRead`, `icloudMailWrite`,
+  `icloudCalendarWrite`, `icloudContactsRead`, `icloudContactsWrite`, `icloudMailRead`, `icloudMailWrite`,
   and `icloudSystem` entries in `OPERATION_PROFILES` (lane, timeout, queue, and
   output-size budget). Oversized results are refused.
 - Calendar list/search ranges stay capped at 31 days; mail paging is bounded
-  (at most 500 scanned summaries per call, 25 ids per batch).
+  (at most 500 scanned summaries per call, 25 ids per batch). Contact group
+  changes take 1–100 contacts; `normalize_phones` plans at most 100 contacts per
+  call, and icloud-mcp's write rate limit (about 20/min, burst 3) returns the
+  rest as `failed` with `rate_limited`; Orchard passes that on without waiting.
+  No Linux tool deletes a contact.
 - Ambiguous recurring changes are refused, as on macOS. Flag changes pass the
   MODSEQ just read so a concurrent change is detected, not overwritten.
 - icloud-mcp itself is read-only unless `ICLOUD_MCP_PERMISSIONS` grants writes;

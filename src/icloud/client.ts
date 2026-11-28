@@ -51,7 +51,7 @@ export function explainCallError(tool: string, err: unknown): Error {
   if (/not found/i.test(message) && message.includes(tool)) {
     return new IcloudToolError(
       `icloud-mcp does not offer ${tool}. Enable the domain and permission in icloud-mcp ` +
-        "(ICLOUD_MCP_ENABLE_CONTACTS / ICLOUD_MCP_ENABLE_MAIL, ICLOUD_MCP_PERMISSIONS such as calendar.write or mail.mutate)."
+        "(ICLOUD_MCP_ENABLE_CONTACTS / ICLOUD_MCP_ENABLE_MAIL, ICLOUD_MCP_PERMISSIONS such as calendar.write, contacts.write or mail.mutate; write tools are missing while ICLOUD_MCP_READ_ONLY is on)."
     );
   }
   return err instanceof Error ? err : new Error(message);

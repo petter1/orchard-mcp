@@ -1,10 +1,10 @@
 /**
  * Orchard tools take one opaque id per object. iCloud needs several parts:
- * events (calendar path, UID), contacts (address book, UID), and messages
+ * events (calendar path, UID), contacts and groups (address book, UID), and messages
  * (mailbox, UIDVALIDITY, UID). These helpers pack the parts into one string.
  */
 
-const PREFIX = { event: "ice1.", contact: "icc1.", message: "icm1." } as const;
+const PREFIX = { event: "ice1.", contact: "icc1.", group: "icg1.", message: "icm1." } as const;
 
 type Kind = keyof typeof PREFIX;
 
@@ -56,6 +56,18 @@ export function decodeContactId(id: string): ContactRef {
   const [addressBook, uid] = decode("contact", id, "contact");
   if (typeof addressBook !== "string" || typeof uid !== "string" || !addressBook || !uid) {
     throw new Error("Invalid contact id: missing address book or UID.");
+  }
+  return { addressBook, uid };
+}
+
+export function encodeGroupId(ref: ContactRef): string {
+  return encode("group", [ref.addressBook, ref.uid]);
+}
+
+export function decodeGroupId(id: string): ContactRef {
+  const [addressBook, uid] = decode("group", id, "group");
+  if (typeof addressBook !== "string" || typeof uid !== "string" || !addressBook || !uid) {
+    throw new Error("Invalid group id: missing address book or UID.");
   }
   return { addressBook, uid };
 }

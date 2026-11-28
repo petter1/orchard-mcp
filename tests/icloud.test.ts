@@ -4,13 +4,15 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createOrchardServer } from "../src/server.js";
-import { IcloudBackend, icloudChildEnv, unwrapToolResult } from "../src/icloud/client.js";
+import { IcloudBackend, explainCallError, icloudChildEnv, unwrapToolResult } from "../src/icloud/client.js";
 import {
   decodeContactId,
   decodeEventId,
   decodeMessageId,
   encodeContactId,
   encodeEventId,
+  encodeGroupId,
+  decodeGroupId,
   encodeMessageId,
 } from "../src/icloud/ids.js";
 import { addDays, rangeBound, shiftTime } from "../src/icloud/time.js";
@@ -89,9 +91,16 @@ describe("linux tool surface", () => {
       "calendar_search",
       "calendar_today",
       "calendar_update_event",
+      "contacts_add_to_group",
+      "contacts_create_group",
+      "contacts_delete_group",
       "contacts_list_contacts",
+      "contacts_list_group_members",
       "contacts_list_groups",
+      "contacts_normalize_phones",
       "contacts_read_contact",
+      "contacts_remove_from_group",
+      "contacts_rename_group",
       "contacts_search",
       "mail_create_mailbox",
       "mail_flagged",
@@ -375,6 +384,202 @@ describe("linux contacts mapping", () => {
     const { tool, calls } = await linuxClient({});
     await assert.rejects(tool("contacts_list_contacts", { offset: 2001 }), /scan limit of 2000/);
     assert.equal(calls.length, 0);
+  });
+});
+
+describe("linux contact groups and phones", () => {
+  const BOOK = "book-test";
+  const G = { addressBook: BOOK, uid: "g-1" };
+  const gid = encodeGroupId(G);
+  const cid = (uid: string, addressBook = BOOK) => encodeContactId({ addressBook, uid });
+  const oneBook = () => ({ addressBooks: [{ identifier: BOOK, name: "Card" }] });
+
+  it("uses the same input schemas as macOS", async () => {
+    const schemas = async (platform: "darwin" | "linux") => {
+      const server = createOrchardServer(platform === "linux" ? { platform, icloudCaller: async () => null } : { platform });
+      const [a, b] = InMemoryTransport.createLinkedPair();
+      await server.connect(b);
+      const client = new Client({ name: "test", version: "0" });
+      await client.connect(a);
+      const tools = (await client.listTools()).tools;
+      return new Map(tools.map((t) => [t.name, t.inputSchema]));
+    };
+    const mac = await schemas("darwin");
+    const linux = await schemas("linux");
+    for (const name of [
+      "contacts_list_groups",
+      "contacts_list_group_members",
+      "contacts_create_group",
+      "contacts_rename_group",
+      "contacts_delete_group",
+      "contacts_add_to_group",
+      "contacts_remove_from_group",
+      "contacts_normalize_phones",
+    ]) {
+      assert.deepEqual(linux.get(name), mac.get(name), name);
+    }
+  });
+
+  it("round-trips group ids and keeps them apart from contact ids", () => {
+    assert.deepEqual(decodeGroupId(gid), G);
+    assert.throws(() => decodeGroupId(cid("g-1")), /Invalid group id/);
+    assert.throws(() => decodeContactId(gid), /Invalid contact id/);
+  });
+
+  it("lists groups and members in the macOS shape", async () => {
+    const { tool, calls } = await linuxClient({
+      list_groups: () => ({ count: 1, groups: [{ ...G, etag: "e", name: "Leads", memberCount: 2 }], scanLimitReached: true }),
+      list_group_members: () => ({
+        group: { ...G, name: "Leads", memberCount: 2 },
+        total: 2,
+        offset: 0,
+        count: 1,
+        hasMore: true,
+        nextOffset: 1,
+        unresolvedMembers: 1,
+        members: [{ addressBook: BOOK, uid: "c-1", displayName: "Test Person", phones: [{ type: "CELL", value: "+41 00 000 00 01" }] }],
+      }),
+    });
+    const groups = await tool("contacts_list_groups");
+    assert.deepEqual(groups.data, [{ id: gid, name: "Leads", memberCount: 2 }]);
+    assert.match(groups.content[1].text, /scan stopped/);
+    const { data } = await tool("contacts_list_group_members", { id: gid, limit: 1 });
+    assert.deepEqual(calls[1].args, { address_book: BOOK, uid: "g-1", limit: 1, offset: 0 });
+    assert.deepEqual(data, {
+      contacts: [{ id: cid("c-1"), name: "Test Person", organization: "", emails: [], phones: ["+41 00 000 00 01"], phoneLabels: ["mobile"] }],
+      total: 2,
+      limit: 1,
+      offset: 0,
+      hasMore: true,
+      group: { id: gid, name: "Leads" },
+      nextOffset: 1,
+      unresolvedMembers: 1,
+    });
+  });
+
+  it("creates, renames, and deletes groups with Orchard ids", async () => {
+    const { tool, calls } = await linuxClient({
+      list_address_books: oneBook,
+      create_group: (a) => ({ addressBook: a.address_book, uid: "g-1", etag: "e", name: a.name, memberCount: 0 }),
+      rename_group: (a) => ({ addressBook: BOOK, uid: a.uid, name: a.name, previousName: "Leads" }),
+      delete_group: () => ({ deleted: true, addressBook: BOOK, uid: "g-1", name: "Customers", formerMemberUids: ["c-1"] }),
+    });
+    assert.deepEqual((await tool("contacts_create_group", { name: "Leads" })).data, { id: gid, name: "Leads", memberCount: 0 });
+    assert.deepEqual(calls[1], { tool: "create_group", args: { address_book: BOOK, name: "Leads" } });
+    assert.deepEqual((await tool("contacts_rename_group", { id: gid, name: "Customers" })).data, {
+      id: gid,
+      name: "Customers",
+      previousName: "Leads",
+    });
+    const deleted = await tool("contacts_delete_group", { id: gid, force: true });
+    assert.deepEqual(calls[3].args, { address_book: BOOK, uid: "g-1", force: true });
+    assert.deepEqual(deleted.data, { deleted: true, id: gid, name: "Customers", formerMemberIds: [cid("c-1")] });
+  });
+
+  it("refuses create_group when the address book is ambiguous", async () => {
+    const { tool, calls } = await linuxClient({
+      list_address_books: () => ({ addressBooks: [{ identifier: "a" }, { identifier: "b" }] }),
+    });
+    await assert.rejects(tool("contacts_create_group", { name: "Leads" }), /2 address books/);
+    assert.equal(calls.length, 1);
+  });
+
+  it("adds and removes members by uid and maps the answer back to contact ids", async () => {
+    const { tool, calls } = await linuxClient({
+      add_to_group: () => ({ group: { ...G, name: "Leads" }, added: ["c-1"], alreadyMembers: ["c-2"], notFound: ["c-3"] }),
+      remove_from_group: () => ({ group: { ...G, name: "Leads" }, removed: ["c-1"], notFound: [] }),
+    });
+    const ids = [cid("c-1"), cid("c-2"), cid("c-3"), cid("c-1")];
+    const added = await tool("contacts_add_to_group", { id: gid, contactIds: ids });
+    assert.deepEqual(calls[0].args, { address_book: BOOK, uid: "g-1", contact_uids: ["c-1", "c-2", "c-3"] });
+    assert.deepEqual(added.data, {
+      group: { id: gid, name: "Leads" },
+      added: [cid("c-1")],
+      alreadyMembers: [cid("c-2")],
+      notFound: [cid("c-3")],
+    });
+    const removed = await tool("contacts_remove_from_group", { id: gid, contactIds: [cid("c-1")] });
+    assert.deepEqual(removed.data, { group: { id: gid, name: "Leads" }, removed: [cid("c-1")], notMembers: [], notFound: [] });
+  });
+
+  it("refuses contacts from another address book before calling icloud-mcp", async () => {
+    const { tool, calls } = await linuxClient({});
+    await assert.rejects(tool("contacts_add_to_group", { id: gid, contactIds: [cid("c-1", "other")] }), /same iCloud address book/);
+    assert.equal(calls.length, 0);
+  });
+
+  it("previews normalize_phones in the macOS shape", async () => {
+    const { tool, calls } = await linuxClient({
+      list_address_books: oneBook,
+      normalize_phones: () => ({
+        applied: false,
+        countryCode: "+41",
+        contactsScanned: 3,
+        contactsChanged: 1,
+        planned: [{ addressBook: BOOK, uid: "c-1", name: "Test Person", changes: [{ from: "000 000 00 01", to: "+41 00 000 00 01" }] }],
+        truncated: false,
+      }),
+    });
+    const { data } = await tool("contacts_normalize_phones", {});
+    assert.deepEqual(calls[1], { tool: "normalize_phones", args: { address_book: BOOK } });
+    assert.deepEqual(data, {
+      applied: false,
+      countryCode: "+41",
+      contactsScanned: 3,
+      contactsChanged: 1,
+      planned: [{ contactId: cid("c-1"), name: "Test Person", changes: [{ from: "000 000 00 01", to: "+41 00 000 00 01" }] }],
+      truncated: false,
+    });
+  });
+
+  it("scopes normalize_phones to a group or to contacts (contacts win)", async () => {
+    const { tool, calls } = await linuxClient({
+      normalize_phones: () => ({ applied: false, countryCode: "+49", contactsScanned: 0, contactsChanged: 0, planned: [], truncated: false }),
+    });
+    await tool("contacts_normalize_phones", { groupId: gid, countryCode: "+49" });
+    assert.deepEqual(calls[0].args, { address_book: BOOK, group_uid: "g-1", country_code: "+49" });
+    await tool("contacts_normalize_phones", { groupId: gid, contactIds: [cid("c-1")] });
+    assert.deepEqual(calls[1].args, { address_book: BOOK, contact_uids: ["c-1"] });
+  });
+
+  it("passes rate_limited saves on as failed with the ids to retry, without waiting", async () => {
+    const { tool, calls } = await linuxClient({
+      normalize_phones: () => ({
+        applied: true,
+        countryCode: "+41",
+        contactsScanned: 5,
+        contactsChanged: 5,
+        planned: ["c-1", "c-2", "c-3", "c-4", "c-5"].map((uid) => ({ addressBook: BOOK, uid, name: "", changes: [] })),
+        truncated: false,
+        saved: 3,
+        savedUids: ["c-1", "c-2", "c-3"],
+        failed: [
+          { uid: "c-4", code: "rate_limited", error: "Contacts write rate limit exceeded" },
+          { uid: "c-5", code: "concurrent_modification", error: "changed meanwhile" },
+        ],
+      }),
+    });
+    const ids = ["c-1", "c-2", "c-3", "c-4", "c-5"].map((u) => cid(u));
+    const { data } = await tool("contacts_normalize_phones", { contactIds: ids, apply: true });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].args, { address_book: BOOK, contact_uids: ["c-1", "c-2", "c-3", "c-4", "c-5"], apply: true });
+    assert.equal(data.saved, 3);
+    assert.deepEqual(data.savedIds, ids.slice(0, 3));
+    assert.deepEqual(data.failed, [
+      { contactId: ids[3], error: "Contacts write rate limit exceeded", code: "rate_limited" },
+      { contactId: ids[4], error: "changed meanwhile", code: "concurrent_modification" },
+    ]);
+    assert.deepEqual(data.retryContactIds, [ids[3]]);
+    assert.match(data.hint, /1 contacts were not saved \(rate_limited\).*call again.*contactIds/i);
+  });
+
+  it("explains a missing write tool (read-only icloud-mcp)", async () => {
+    const { tool } = await linuxClient({
+      rename_group: () => {
+        throw explainCallError("rename_group", new Error("MCP error -32602: Tool rename_group not found"));
+      },
+    });
+    await assert.rejects(tool("contacts_rename_group", { id: gid, name: "X" }), /does not offer rename_group.*contacts\.write/);
   });
 });
 

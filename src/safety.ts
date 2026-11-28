@@ -221,6 +221,15 @@ export const OPERATION_PROFILES = {
     queueTimeoutMs: 1_000,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
   },
+  icloudContactsWrite: {
+    // Reason: normalize_phones scans the address book and then saves a few
+    // vCards; icloud-mcp's own write rate limit keeps the saves per call low.
+    name: "icloud.contacts.write",
+    lane: "contacts",
+    timeoutMs: 45_000,
+    queueTimeoutMs: 1_000,
+    maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+  },
   icloudMailRead: {
     name: "icloud.mail.read",
     lane: "mail",
