@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Linux: `contacts.list_contacts` through icloud-mcp `list_contacts`, with the macOS input (`limit` 1–500, default 100, `offset`) and summary shape (`id`, `name`, `organization`, `emails`, `phones`, `phoneLabels` from the vCard TYPE). Page with `nextOffset`; a page can hold fewer than `limit`. At most 2000 contacts are scanned per call: `scanLimitReached` comes with a warning, and an offset above 2000 is refused. `addressLabels` is not available on Linux.
+
 ### Fixed
 - Contacts write calls (`set_phone_labels`, `normalize_phones`, `update_contact`, group membership) no longer run past the 60 s bridge timeout with many contacts. The per-call deadline now covers every save step, not only the Contacts-app fallback: framework batches and single saves start only within 40 s; contacts not started, also in later batches, come back in `failed` with code `timeBudget`, so the answer always lists `saved`, `failed` and `viaContactsApp`. `ContactsAppDeadline` is now `ContactsWriteDeadline`. Test-only override `ORCHARD_TEST_CONTACTS_START_BUDGET` (off by default) lowers the budget.
 

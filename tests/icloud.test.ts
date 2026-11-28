@@ -89,6 +89,7 @@ describe("linux tool surface", () => {
       "calendar_search",
       "calendar_today",
       "calendar_update_event",
+      "contacts_list_contacts",
       "contacts_list_groups",
       "contacts_read_contact",
       "contacts_search",
@@ -310,6 +311,70 @@ describe("linux contacts mapping", () => {
     const { data } = await tool("contacts_search", { query: "Ann" });
     await tool("contacts_read_contact", { id: data[0].id });
     assert.deepEqual(calls[1].args, { address_book: "card", uid: "c1" });
+  });
+
+  it("lists contacts in the macOS summary shape and pages with nextOffset", async () => {
+    const { tool, calls } = await linuxClient({
+      list_contacts: () => ({
+        total: 3,
+        offset: 1,
+        count: 1,
+        hasMore: true,
+        nextOffset: 2,
+        contacts: [
+          {
+            addressBook: "book-test",
+            uid: "u-1",
+            etag: "e1",
+            displayName: "Test Person",
+            organization: "Example Org",
+            emails: [{ type: "WORK", value: "test@example.invalid" }],
+            phones: [
+              { type: "CELL", value: "+41 00 000 00 01" },
+              { value: "+41 00 000 00 02" },
+              { type: "x-custom", value: "+41 00 000 00 03" },
+            ],
+          },
+        ],
+      }),
+    });
+    const { data, content } = await tool("contacts_list_contacts", { limit: 2, offset: 1 });
+    assert.deepEqual(calls[0], { tool: "list_contacts", args: { limit: 2, offset: 1 } });
+    assert.deepEqual(data, {
+      contacts: [
+        {
+          id: encodeContactId({ addressBook: "book-test", uid: "u-1" }),
+          name: "Test Person",
+          organization: "Example Org",
+          emails: ["test@example.invalid"],
+          phones: ["+41 00 000 00 01", "+41 00 000 00 02", "+41 00 000 00 03"],
+          phoneLabels: ["mobile", "", "x-custom"],
+        },
+      ],
+      total: 3,
+      limit: 2,
+      offset: 1,
+      hasMore: true,
+      nextOffset: 2,
+    });
+    assert.equal(content.length, 1);
+  });
+
+  it("uses the macOS defaults and warns when the scan limit is reached", async () => {
+    const { tool, calls } = await linuxClient({
+      list_contacts: () => ({ total: 2000, offset: 0, count: 0, hasMore: false, scanLimitReached: true, contacts: [] }),
+    });
+    const { data, content } = await tool("contacts_list_contacts");
+    assert.deepEqual(calls[0].args, { limit: 100, offset: 0 });
+    assert.equal(data.scanLimitReached, true);
+    assert.equal(data.limit, 100);
+    assert.match(content[1].text, /scan stopped at 2000/);
+  });
+
+  it("rejects an offset beyond the Linux scan limit before calling icloud-mcp", async () => {
+    const { tool, calls } = await linuxClient({});
+    await assert.rejects(tool("contacts_list_contacts", { offset: 2001 }), /scan limit of 2000/);
+    assert.equal(calls.length, 0);
   });
 });
 
