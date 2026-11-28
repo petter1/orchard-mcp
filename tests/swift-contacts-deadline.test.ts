@@ -17,10 +17,10 @@ function hasSwiftc(): boolean {
   }
 }
 
-// Reason: regression for #25. A Contacts-app fallback that started late ran
-// past the 60 s bridge timeout and the whole answer was lost.
-describe("Contacts-app fallback deadline", { skip: !hasSwiftc() && "swiftc not available" }, () => {
-  it("ends every script by the hard end and reports stored contacts as saved", () => {
+// Reason: regression for #25 and #26. A save step (Contacts-app fallback or
+// framework batch) that started late ran past the 60 s bridge timeout.
+describe("Contacts write deadline", { skip: !hasSwiftc() && "swiftc not available" }, () => {
+  it("bounds every save step and reports stored contacts as saved", () => {
     const dir = mkdtempSync(join(tmpdir(), "orchard-contacts-deadline-"));
     try {
       const bin = join(dir, "deadline_check");
@@ -29,7 +29,7 @@ describe("Contacts-app fallback deadline", { skip: !hasSwiftc() && "swiftc not a
         [
           "-o",
           bin,
-          join(repoRoot, "swift/Sources/AppleBridge/ContactsAppDeadline.swift"),
+          join(repoRoot, "swift/Sources/AppleBridge/ContactsWriteDeadline.swift"),
           join(repoRoot, "tests/swift/contacts-deadline/main.swift"),
         ],
         { stdio: "pipe" }

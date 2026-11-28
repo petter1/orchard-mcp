@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- Contacts write calls (`set_phone_labels`, `normalize_phones`, `update_contact`, group membership) no longer run past the 60 s bridge timeout with many contacts. The per-call deadline now covers every save step, not only the Contacts-app fallback: framework batches and single saves start only within 40 s; contacts not started, also in later batches, come back in `failed` with code `timeBudget`, so the answer always lists `saved`, `failed` and `viaContactsApp`. `ContactsAppDeadline` is now `ContactsWriteDeadline`. Test-only override `ORCHARD_TEST_CONTACTS_START_BUDGET` (off by default) lowers the budget.
+
 ## [0.6.5-fork.1] - 2026-11-28
 
 ### Added
