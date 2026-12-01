@@ -64,6 +64,7 @@ Orchard im Fork verbessern und lokal nutzen (kein aktives Upstreaming, Entscheid
 | 24 | Labels bestehender Telefonnummern lassen sich nur über Entfernen + Hinzufügen ändern (Reihenfolge ändert sich); Wunsch des Besitzers 27.11. für DQM-Runde R6 (mobile / home / work) | `contacts.set_phone_labels`: pro Kontakt `{value, label}`, Vergleich über Ziffern, fehlende/mehrfache Nummer → Kontakt übersprungen, Vorschau mit previous, Batch bis 500, Kontakte mit Notiz über die Kontakte-App (setzt das gewünschte Label, nicht «Phone»). | 2 · ✅ 27.11. Branch `feat/contacts-phone-labels`, 89 Tools, live am Testkontakt mit und ohne Notiz geprüft. Speicher-Ablauf (Batch → einzeln → Kontakte-App, Zeitbudget) jetzt gemeinsam mit `normalize_phones`. |
 | 25 | **Bug:** `set_phone_labels` mit `apply` und 200 Kontakten endete mit «apple-bridge timed out after 60000ms», ohne Liste gespeicherter/fehlgeschlagener Kontakte; gespeichert war mehr als gemeldet (DQM-Runde R6, 28.11.). Ursache: Das Zeitbudget (40 s) galt nur für den Start eines Rückfalls, jeder Kontakte-App-Aufruf durfte danach noch 40 s laufen (bis ~79 s). | Eine Frist pro Aufruf (`ContactsAppDeadline`): Rückfälle starten bis 40 s, jeder osascript-Aufruf bekommt nur die Restzeit bis 50 s (höchstens 40 s). Nach jedem Kontakte-App-Aufruf, auch bei Timeout oder Fehler, Rücklesen über das Framework: gespeichert → `saved`, sonst `failed` mit `contactsAppTimeout` bzw. dem bisherigen Code. Gilt für `normalize_phones`, `set_phone_labels`, `update_contact` und Entfernen aus Gruppen. | 2 · ✅ 28.11. Branch `fix/contacts-app-deadline`, Tests grün (247), Fristrechnung und Einordnung als Unit-Test. Live am Testkontakt mit Notiz: `set_phone_labels` hin und zurück (3.8 s / 37.3 s), `update_contact` hin und zurück (11 s / 18 s), alles unter 55 s. icloud-mcp hat keinen solchen Rückfall. |
 | 26 | **Bug:** `set_phone_labels` mit `apply` und 318 Kontakten lief trotz #25 wieder in «apple-bridge timed out after 60000ms»; danach 132 gespeichert, 186 offen (DQM-Runde R6, 28.11.). Ursache: Die Frist aus #25 galt nur für Kontakte-App-Rückfälle; die Framework-Speicherschleife (Batch → einzeln, über alle 50er-Blöcke) lief ohne Frist weiter. | Dieselbe Frist pro Aufruf (`ContactsWriteDeadline`, vorher `ContactsAppDeadline`) für jeden Speicherschritt: Batch, Einzelspeicherung und Rückfall starten nur bis 40 s; nicht gestartete Kontakte, auch spätere Blöcke, kommen als `failed` mit `timeBudget`. Gilt für `normalize_phones`, `set_phone_labels`, `update_contact` und Gruppenmitglieder. Test-Override `ORCHARD_TEST_CONTACTS_START_BUDGET` (nur senken, Standard aus). | 2 · ✅ 28.11. Branch `fix/contacts-loop-deadline`. Schleifen-Entscheid als Unit-Test mit simulierter Zeit (318 Kontakte). Live am Testkontakt: mit Override 0 → `timeBudget`, nichts geändert (0.2 s); normal hin und zurück 1.3 s / 1.9 s (über Kontakte-App, Notiz). Batch von 50 nur mit echten Kontakten messbar, daher nicht gemessen; Reserve 20 s. |
+| 27 | **Sicherheit:** macOS-Automation-Freigaben (AppleEvents an Mail, Notes, Kontakte-App, iWork) hängen nicht an Orchard. In Claude Desktop fragt macOS nach «node» (gesehen 02.12.), in Claude Code gilt die Freigabe für `claude`. Damit erben andere Node-Programme bzw. jeder Bash-Befehl von Claude Code den Zugriff (gemeldet 02.12.). | AppleEvents nur noch aus `AppleBridge.app` senden, die macOS fragt dann nach «Orchard» (Analyse und Schritte im Abschnitt «Eigene TCC-Identität»). | 4 · Analyse ✅ 02.12. Umsetzung wartet auf das OK des Besitzers. |
 
 ## Doppelarbeit 18.–20.11.2026 (erledigt)
 
@@ -114,6 +115,51 @@ Upstream-Varianten ✅ 20.11.: Jeder Branch liegt zusätzlich als `pr/<branch>` 
 | 6 Messenger | siehe unten | Recherche ✅ 27.11. · iMessage lesend ✅ 27.11. (Branch `feat/messages-read`), live geprüft ✅ 27.11.: 20 Chats, 1698 Nachrichten alle mit Text oder Anhang, jede Abfrage unter 200 ms; Kontaktnamen fehlen, solange AppleBridge.app keinen Kontaktzugriff hat · Matrix wartet auf Entscheid zu den Bridges |
 
 Hinweis: Phase 1 muss vor den anderen laufen. Fällt sie später, verschieben sich die übrigen.
+
+## Eigene TCC-Identität für AppleEvents (#27)
+
+Aufgenommen 02.12.2026. Anlass: In Claude Desktop erschien die Frage «"node" möchte Notes.app steuern».
+
+### Befund (am laufenden System geprüft, 02.12.2026, nichts an TCC geändert)
+
+macOS ordnet eine AppleEvent-Freigabe dem «verantwortlichen Prozess» zu, nicht dem Prozess, der das Event sendet. Ein Kindprozess erbt den Verantwortlichen von seinem Elternprozess. Eigener Verantwortlicher wird ein Prozess nur auf zwei Wegen: Er wird über LaunchServices gestartet (`open`, Doppelklick), oder sein Elternprozess startet ihn mit «disclaim». Geprüft mit `responsibility_get_pid_responsible_for_pid` an den laufenden Orchard-Prozessen:
+
+| Start durch | Prozesskette | Verantwortlich, also Inhaber der Freigabe |
+|---|---|---|
+| Claude Desktop (normale Chats, `claude_desktop_config.json`) | `Claude` → `Claude.app/Contents/Helpers/disclaimer` → `node build/index.js` | **`node`** (`/opt/homebrew/Cellar/node/<Version>/bin/node`, ad hoc signiert) |
+| Claude Code (`~/.claude.json`) | `claude.app` (Claude Code) → `node build/index.js` | **`claude`** (Claude-Code-Binary) |
+
+Die Bridge läuft heute auf zwei Wegen (`src/bridge.ts`):
+
+- **Direkt** (Standard): `node` startet `apple-bridge`. Für Mail, Notes, Numbers, Pages, Keynote und den Kontakte-App-Rückfall startet `apple-bridge` wiederum `osascript` (`OsascriptRunner.swift`). Alle drei erben den Verantwortlichen von `node`. Die AppleEvents kommen technisch von `osascript`, die Freigabe gilt aber für `node` bzw. `claude`.
+- **Über `AppleBridge.app`** (`open -W -n -a … --args … --output <Datei>`): LaunchServices startet die App, die damit selbst verantwortlich ist (`io.l22.apple-bridge`, signiert mit «Orchard lokal», #19). So laufen heute nur `messages_*`, `system_doctor` und der Rückfall bei «access denied» (Kalender, Reminders, Kontakte). Von den AppleEvents läuft heute nur die App-Prüfung des Doctors so (`tell application … to return name`).
+
+Folgen:
+
+- Claude Desktop: Die Freigabe gilt für das Homebrew-`node`. Jedes andere Node-Programm, das ohne eigenen Verantwortlichen läuft, steuert damit ohne Rückfrage Mail und Notes, zum Beispiel ein anderer MCP-Server in Claude Desktop. Weil `node` ad hoc signiert ist, fragt macOS ausserdem nach jedem `brew upgrade node` neu.
+- Claude Code: Die Freigabe gilt für `claude`. Jeder Bash-Befehl einer Claude-Code-Session (`osascript -e 'tell application "Mail" …'`) und jeder andere MCP-Server erbt sie. Das ist breiter als der Fall mit `node`.
+- Kalender, Reminders und Kontakte (EventKit/Contacts) sind nicht betroffen: Direkt ohne Freigabe kommt «access denied», danach greift der Rückfall über die App.
+
+### Optionen
+
+| Option | Was | Aufwand | Bewertung |
+|---|---|---|---|
+| A | **AppleEvents nur über `AppleBridge.app`:** Alle Profile in `src/safety.ts`, deren Befehle `osascript` starten (`mail*`, `notes`, `numbers*`, `pages*`, `keynote*`, Kontakte-Schreiben mit Kontakte-App-Rückfall), erhalten `preferApp: true`. Dazu im `Info.plist`: `NSAppleEventsUsageDescription` und Anzeigename «Orchard» (`CFBundleName`/`CFBundleDisplayName`). Die Bundle-ID bleibt `io.l22.apple-bridge`, damit Kalender-, Kontakt- und Vollzugriff-Freigaben gültig bleiben. | klein: TypeScript, ein Plist und Tests; der Weg existiert schon | **Empfohlen.** Nutzt den vorhandenen, stabil signierten Helfer (#19). Kosten gemessen am 02.12.: ca. 90 ms pro Aufruf statt 65 ms, kalt einmal ca. 470 ms. Bei AppleScript-Laufzeiten von Sekunden fällt das nicht ins Gewicht. |
+| B | **Disclaim-Start statt `open`:** `apple-bridge` startet sich beim Aufruf über `posix_spawn` mit `responsibility_spawnattrs_setdisclaim` selbst neu (wie Claudes `disclaimer`). Dann ist das Bundle-Binary verantwortlich, und stdio bleibt erhalten (keine Ausgabedatei, kein `open -W`). | mittel: Swift, private API | Später, falls A Probleme macht (z. B. `open -W` meldete im Test einmal «Unable to block on applications (kevent)»). Die private API kann sich mit macOS-Updates ändern. |
+| C | **Eigenes Binary für den MCP-Server** (Node-SEA o. ä.) bzw. **Launcher-App für `node`** | mittel bis gross | Verworfen. Ein Binary, das Claude Code direkt startet, bleibt unter `claude` verantwortlich. Als `.app` über `open` gestartet, fehlt stdio für MCP. Die Signatur müsste bei jedem Build neu gemacht werden. |
+| D | **Developer-ID-Signatur** statt «Orchard lokal» | Kosten für das Apple-Entwicklerkonto | Nicht nötig: Für TCC reicht die stabile lokale Signatur (#19). Nur sinnvoll, wenn Orchard verteilt werden soll. |
+
+Folgen für die Clients: keine. `~/.claude.json` (Eintrag `orchard`) und `claude_desktop_config.json` starten weiter `node …/build/index.js`. Die Identität kommt aus `AppleBridge.app`. Die App läuft weiter ohne Hardened Runtime (`scripts/sign-app.sh` setzt kein `--options runtime`). Kommt diese später dazu, braucht sie das Entitlement `com.apple.security.automation.apple-events`. Der Linux-Pfad (`src/icloud/`, icloud-mcp) bleibt unberührt, weil er keine AppleEvents nutzt.
+
+### Nächste Schritte (Umsetzung erst nach OK des Besitzers)
+
+1. Branch `fix/apple-events-via-app`: `preferApp: true` für alle osascript-Profile setzen. Vorher in `swift/Sources/AppleBridge/` prüfen, welche Befehle `OsascriptRunner` nutzen (Stand 02.12.: Mail, Notes, Numbers, Pages, Keynote, ContactsWrite, Doctor; Files nicht). Dazu `NSAppleEventsUsageDescription` und Anzeigename «Orchard» im `Info.plist`, Test, dass diese Profile `preferApp` haben, und einen Metadaten-Test für den Plist-Key. Prüfen, dass `callBridgeViaApp` eine fehlende Ausgabedatei (kevent-Fehler von `open -W`) als klaren Fehler meldet und nicht hängt.
+2. Neu bauen (signiert mit «Orchard lokal»). Live je einen Lese-Aufruf für Mail, Notes, Numbers und den Kontakte-App-Rückfall. macOS sollte dann nach «Orchard» fragen, nicht nach `node`. Der Besitzer bestätigt die Dialoge sofort (#9).
+3. Prüfen, ob sich ein Bash-Befehl mit `osascript -e 'tell application "Notes" to count notes'` danach ohne Freigabe für `claude`/`node` noch durchmogelt. Das erklärt, ob Schritt 4 nötig ist.
+4. Alte Freigaben für `node` und `claude` unter «Automation» entfernt **der Besitzer selbst** (Systemeinstellungen > Datenschutz & Sicherheit > Automation) oder mit `tccutil reset AppleEvents` (setzt **alle** Automation-Freigaben zurück, nur mit ausdrücklichem OK). Claude ändert die TCC-Datenbank nie.
+5. `docs/app-safety-audit.md` und README-Abschnitt «Permission dialogs» nachführen.
+
+icloud-mcp: kein Gegenstück nötig. icloud-mcp spricht nur das Netz an (CalDAV/CardDAV/IMAP/SMTP) und nutzt keine AppleEvents, keinen Schlüsselbund und keine TCC-Dienste. Vermerkt in dessen ROADMAP.
 
 ## Phase 7: Linux-Rechner als Dauerlösung (unterwegs per iPhone)
 
