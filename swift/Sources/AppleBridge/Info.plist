@@ -5,7 +5,9 @@
     <key>CFBundleIdentifier</key>
     <string>io.l22.apple-bridge</string>
     <key>CFBundleName</key>
-    <string>apple-bridge</string>
+    <string>Orchard</string>
+    <key>CFBundleDisplayName</key>
+    <string>Orchard</string>
     <key>CFBundleExecutable</key>
     <string>apple-bridge</string>
     <key>NSCalendarsUsageDescription</key>
@@ -18,5 +20,7 @@
     <string>orchard-mcp needs access to your reminders to list, create, and change them.</string>
     <key>NSContactsUsageDescription</key>
     <string>orchard-mcp needs access to your contacts to search and read them.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Orchard controls Mail, Notes, Contacts, Numbers, Pages, and Keynote to read and change your data when you ask.</string>
 </dict>
 </plist>

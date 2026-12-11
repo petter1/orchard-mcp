@@ -421,7 +421,7 @@ extension ContactsBridge {
                 ? "Contacts saved the change but the membership did not follow. Change it in the Contacts app."
                 : removalRun == .timedOut
                 ? "The Contacts app did not finish in time (contactsAppTimeout). Call again with the failed IDs."
-                : "Removal did not take effect, also not through the Contacts app. Allow apple-bridge to control Contacts (System Settings > Privacy & Security > Automation) or change it in the Contacts app."
+                : "Removal did not take effect, also not through the Contacts app. Allow Orchard to control Contacts (System Settings > Privacy & Security > Automation) or change it in the Contacts app."
         }
         JSONOutput.success(result)
     }

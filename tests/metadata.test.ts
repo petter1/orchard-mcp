@@ -57,6 +57,19 @@ describe("metadata stays in sync", () => {
     }
   });
 
+  it("names the app Orchard and declares AppleEvents use (#27)", () => {
+    // Reason: osascript runs inside AppleBridge.app, so macOS asks for the
+    // app's name; the bundle ID must stay, or existing TCC grants are lost.
+    const plist = readRepoFile("swift/Sources/AppleBridge/Info.plist");
+    const usesOsascript = ["Mail.swift", "Notes.swift", "Numbers.swift", "Pages.swift", "Keynote.swift", "ContactsWrite.swift"]
+      .some((source) => /OsascriptRunner\./.test(readRepoFile(`swift/Sources/AppleBridge/${source}`)));
+    assert.ok(usesOsascript);
+    assert.match(plist, /<key>NSAppleEventsUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
+    assert.match(plist, /<key>CFBundleName<\/key>\s*<string>Orchard<\/string>/);
+    assert.match(plist, /<key>CFBundleDisplayName<\/key>\s*<string>Orchard<\/string>/);
+    assert.match(plist, /<key>CFBundleIdentifier<\/key>\s*<string>io\.l22\.apple-bridge<\/string>/);
+  });
+
   it("declares the macOS 14 full-access keys for EventKit full-access requests", () => {
     // Reason: requestFullAccessToEvents/Reminders expect the FullAccess keys on macOS 14+.
     const plist = readRepoFile("swift/Sources/AppleBridge/Info.plist");

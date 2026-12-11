@@ -175,4 +175,75 @@ describe("preferApp routing", () => {
     const { OPERATION_PROFILES } = await import("../src/safety.js");
     assert.equal(OPERATION_PROFILES.systemDoctor.preferApp, true);
   });
+
+  it("sends every AppleEvents profile through the app bundle (#27)", async () => {
+    // Reason: these profiles run osascript; outside AppleBridge.app the
+    // Automation grant would belong to node or claude.
+    const { OPERATION_PROFILES } = await import("../src/safety.js");
+    const appleEvents = [
+      "contactsWrite", "keynote", "mailMetadata", "mailScan", "mailExport",
+      "mailExportBatch", "mailWrite", "mailStatus", "mailMove", "notes",
+      "numbers", "pages", "systemDoctor",
+    ] as const;
+    for (const name of appleEvents) {
+      assert.equal(OPERATION_PROFILES[name].preferApp, true, name);
+    }
+    const profiles = OPERATION_PROFILES as Record<string, { name: string; preferApp?: boolean }>;
+    for (const [key, profile] of Object.entries(profiles)) {
+      if (profile.name.startsWith("mail.")) assert.equal(profile.preferApp, true, key);
+    }
+  });
+});
+
+describe("app bundle output handling", () => {
+  let tmpDir: string;
+  let saved: Record<string, string | undefined>;
+
+  async function withOpenStub(body: string): Promise<void> {
+    const stub = resolve(tmpDir, "open");
+    await writeFile(stub, `#!/bin/sh\nfor a; do out="$a"; done\n${body}\n`, { mode: 0o755 });
+  }
+
+  before(async () => {
+    tmpDir = await mkdtemp(resolve(tmpdir(), "orchard-open-stub-"));
+    saved = {
+      PATH: process.env.PATH,
+      APPLE_BRIDGE_BIN: process.env.APPLE_BRIDGE_BIN,
+      APPLE_BRIDGE_APP: process.env.APPLE_BRIDGE_APP,
+    };
+    process.env.PATH = `${tmpDir}:${process.env.PATH}`;
+    process.env.APPLE_BRIDGE_BIN = resolve(tmpDir, "unused-bin");
+    process.env.APPLE_BRIDGE_APP = tmpDir;
+  });
+
+  after(async () => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it("reports a clear error when open exits without output", async () => {
+    await withOpenStub(`echo "Unable to block on applications (kevent)" >&2\nexit 1`);
+    const { callBridge } = await import("../src/bridge.js");
+    const started = Date.now();
+    const result = await callBridge(["notes-folders"], { preferApp: true, timeoutMs: 10_000 });
+    assert.equal(result.status, "error");
+    assert.match(result.error ?? "", /exited without writing output/);
+    assert.match(result.error ?? "", /kevent/);
+    assert.ok(Date.now() - started < 5_000, "must not wait for the timeout");
+  });
+
+  it("waits for the app output when open -W returns early", async () => {
+    // The subshell keeps the stub's command line (with the output path) while
+    // it runs, like AppleBridge.app after a kevent failure of open -W.
+    await withOpenStub(
+      `( sleep 0.5; printf '%s' '{"status":"ok","data":{"via":"app"}}' > "$out" ) 2>/dev/null &\n` +
+      `echo "Unable to block on applications (kevent)" >&2\nexit 1`
+    );
+    const { callBridge } = await import("../src/bridge.js");
+    const result = await callBridge(["notes-folders"], { preferApp: true, timeoutMs: 10_000 });
+    assert.deepEqual(result, { status: "ok", data: { via: "app" } });
+  });
 });

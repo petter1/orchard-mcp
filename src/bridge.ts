@@ -82,6 +82,7 @@ export interface BridgeOptions {
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
 const SIGKILL_GRACE_MS = 2_000;
+const APP_OUTPUT_POLL_MS = 100;
 
 /**
  * Execute an apple-bridge subcommand and return parsed JSON.
@@ -298,11 +299,23 @@ async function callBridgeViaApp(
     };
   }
 
+  const deadline = Date.now() + timeoutMs;
+
   return new Promise((resolvePromise) => {
+    let settled = false;
+    const finish = (response: BridgeResponse): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolvePromise(response);
+    };
+
     const child = spawn("open", [
       "-W", "-n", "-a", appPath,
       "--args", ...args, "--output", outputFile,
-    ]);
+    ], { stdio: ["ignore", "ignore", "pipe"] });
+    const stderr: Buffer[] = [];
+    child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
 
     const timeout = setTimeout(() => {
       child.kill();
@@ -311,19 +324,40 @@ async function callBridgeViaApp(
           void killAppFallbackProcesses(outputFile, "SIGKILL");
         }, SIGKILL_GRACE_MS).unref();
       });
-      resolvePromise({
+      finish({
         status: "error",
         error: `apple-bridge .app bundle timed out after ${timeoutMs}ms`,
       });
     }, timeoutMs);
 
-    child.on("close", async () => {
-      clearTimeout(timeout);
+    child.on("close", async (code) => {
+      // Reason: `open -W` can exit early ("Unable to block on applications
+      // (kevent)") while the app keeps running. Wait for the app's output
+      // instead of reporting a missing file, so a write is never reported as
+      // failed while it still completes.
+      while (!settled && !(await fileExists(outputFile))) {
+        if (!(await appFallbackRunning(outputFile))) {
+          // Reason: the app writes its output atomically before it exits;
+          // check once more to close the race with that write.
+          if (await fileExists(outputFile)) break;
+          const detail = Buffer.concat(stderr).toString("utf8").trim();
+          finish({
+            status: "error",
+            error:
+              `AppleBridge.app exited without writing output (open exit code ${code ?? "none"}` +
+              (detail ? `: ${detail}` : "") + ")",
+          });
+          return;
+        }
+        if (Date.now() >= deadline) return; // the timeout reports it
+        await new Promise((r) => setTimeout(r, APP_OUTPUT_POLL_MS));
+      }
+      if (settled) return;
       try {
         const info = await stat(outputFile);
         if (info.size > maxOutputBytes) {
           await unlink(outputFile).catch(() => {});
-          resolvePromise({
+          finish({
             status: "error",
             error: `apple-bridge output exceeded ${maxOutputBytes} bytes`,
           });
@@ -331,21 +365,19 @@ async function callBridgeViaApp(
         }
         const data = await readFile(outputFile, "utf-8");
         await unlink(outputFile).catch(() => {});
-        const parsed = JSON.parse(data) as BridgeResponse;
-        resolvePromise(parsed);
+        finish(JSON.parse(data) as BridgeResponse);
       } catch (err) {
         await unlink(outputFile).catch(() => {});
         const msg =
           err instanceof Error
             ? err.message
             : "Failed to read .app bundle output";
-        resolvePromise({ status: "error", error: msg });
+        finish({ status: "error", error: msg });
       }
     });
 
     child.on("error", (err) => {
-      clearTimeout(timeout);
-      resolvePromise({
+      finish({
         status: "error",
         error: `Failed to launch .app bundle: ${err.message}`,
       });
@@ -353,34 +385,51 @@ async function callBridgeViaApp(
   });
 }
 
-function killAppFallbackProcesses(
-  outputFile: string,
-  signal: NodeJS.Signals
-): Promise<void> {
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** True while a process launched for this output file is still running. */
+async function appFallbackRunning(outputFile: string): Promise<boolean> {
+  return (await findAppFallbackPids(outputFile)).length > 0;
+}
+
+function findAppFallbackPids(outputFile: string): Promise<number[]> {
   return new Promise((resolvePromise) => {
     const pgrep = spawn("/usr/bin/pgrep", ["-f", outputFile], {
       stdio: ["ignore", "pipe", "ignore"],
     });
     const chunks: Buffer[] = [];
     pgrep.stdout?.on("data", (chunk: Buffer) => chunks.push(chunk));
-    pgrep.on("error", () => resolvePromise());
+    pgrep.on("error", () => resolvePromise([]));
     pgrep.on("close", () => {
-      const pids = Buffer.concat(chunks)
-        .toString("utf8")
-        .split(/\s+/)
-        .map((raw) => parseInt(raw, 10))
-        .filter((pid) => Number.isFinite(pid) && pid > 0 && pid !== process.pid);
-
-      for (const pid of pids) {
-        try {
-          process.kill(pid, signal);
-        } catch {
-          // The fallback app process may have exited between pgrep and kill.
-        }
-      }
-      resolvePromise();
+      resolvePromise(
+        Buffer.concat(chunks)
+          .toString("utf8")
+          .split(/\s+/)
+          .map((raw) => parseInt(raw, 10))
+          .filter((pid) => Number.isFinite(pid) && pid > 0 && pid !== process.pid)
+      );
     });
   });
+}
+
+async function killAppFallbackProcesses(
+  outputFile: string,
+  signal: NodeJS.Signals
+): Promise<void> {
+  for (const pid of await findAppFallbackPids(outputFile)) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // The fallback app process may have exited between pgrep and kill.
+    }
+  }
 }
 
 /**

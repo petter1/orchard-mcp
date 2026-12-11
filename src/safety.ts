@@ -27,6 +27,11 @@ const BRIDGE_TIMEOUT_ATTEMPTS = 2;
 
 const laneStates = new Map<string, LaneState>();
 
+// Reason: profiles whose commands run osascript send AppleEvents. macOS binds
+// the Automation grant to the responsible process, so these run through
+// AppleBridge.app ("Orchard") instead of inheriting node/claude (#27).
+const APPLE_EVENTS_VIA_APP = true;
+
 export const OPERATION_PROFILES = {
   calendarRead: {
     name: "calendar.read",
@@ -73,6 +78,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 60_000,
     queueTimeoutMs: 1_000,
     maxOutputBytes: LARGE_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   fileRead: {
     name: "files.read",
@@ -94,6 +100,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 30_000,
     queueTimeoutMs: 1_000,
     maxOutputBytes: LARGE_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   mailMetadata: {
     name: "mail.metadata",
@@ -101,6 +108,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 15_000,
     queueTimeoutMs: 500,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   mailScan: {
     name: "mail.scan",
@@ -108,6 +116,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 30_000,
     queueTimeoutMs: 500,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   mailExport: {
     // Reason: reads the full message source and may render it with WebKit.
@@ -116,6 +125,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 45_000,
     queueTimeoutMs: 500,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   mailExportBatch: {
     // Reason: one source read and one WebKit render per message, up to
@@ -125,6 +135,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 240_000,
     queueTimeoutMs: 500,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   mailWrite: {
     name: "mail.write",
@@ -132,6 +143,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 20_000,
     queueTimeoutMs: 500,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   mailStatus: {
     // Reason: one whose-lookup per message in a single mailbox; a batch of
@@ -141,6 +153,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 60_000,
     queueTimeoutMs: 500,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   mailMove: {
     // Reason: one whose-lookup per message in the source mailbox; a batch of
@@ -150,6 +163,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 60_000,
     queueTimeoutMs: 500,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   notes: {
     name: "notes.apple-events",
@@ -157,6 +171,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 20_000,
     queueTimeoutMs: 1_000,
     maxOutputBytes: DEFAULT_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   numbers: {
     name: "numbers.apple-events",
@@ -164,6 +179,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 30_000,
     queueTimeoutMs: 1_000,
     maxOutputBytes: LARGE_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   pages: {
     name: "pages.apple-events",
@@ -171,6 +187,7 @@ export const OPERATION_PROFILES = {
     timeoutMs: 30_000,
     queueTimeoutMs: 1_000,
     maxOutputBytes: LARGE_OUTPUT_BYTES,
+    preferApp: APPLE_EVENTS_VIA_APP,
   },
   remindersRead: {
     name: "reminders.read",
