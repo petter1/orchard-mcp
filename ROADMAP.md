@@ -47,8 +47,9 @@ Reihenfolge für die nächste Session. Immer den obersten Punkt nehmen, der nich
 2. **Phase 5 live auf Linux gegen echtes iCloud** testen (Lesen zuerst, dann Schreiben mit Wegwerf-Kalender/-Ordner, Kontakte-Gruppen und `normalize_phones`). Vorher keine weiteren Linux-Funktionen bauen: der ganze Linux-Pfad ist bisher nur gegen ein Fake-Backend getestet. Hängt an Phase 7 Schritte 1–3.
 3. **#31 `files.trash` als Batch mit Zuordnung** (`mapping`, `keepStructure`, Kollisionsschutz). Gehört in Orchard, weil der Papierkorb über `NSFileManager.trashItem` läuft und Rückgängigmachen sonst Handarbeit ist.
 4. **#28 `calendar_create_calendar`.** Nicht mehr dringend: Den Kalender für Calancatal hat der Besitzer am 06.12. von Hand angelegt. Gegenstück icloud-mcp #14.
-5. **Phase 7** (Linux-Dauerbetrieb) Schritt für Schritt, soweit nicht schon durch Punkt 2 erledigt.
-6. **Zurückgestellt: #29, #30, #32, #33.** Das sind generische Dateiwerkzeuge (Speicherbelegung, Duplikate, App-Liste, leere Ordner/Lockdateien). Sie kosten in jeder Session Kontext (schon 89 Tools), stossen an das 60-s-Limit der Bridge und brauchen keine Apple-Freigabe. Besser als Skripte im Skill `mac-bereinigung` (Repo Kalender-und-Tasks). Erst wieder aufnehmen, wenn ein Skript nicht reicht.
+5. **#34 mehrere Kalender pro Abfrage, #35 `occurrenceStart` in der Ausgabe** (beide Phase 3, klein; #35 zuerst, weil es Fehlgriffe bei Serien verhindert).
+6. **Phase 7** (Linux-Dauerbetrieb) Schritt für Schritt, soweit nicht schon durch Punkt 2 erledigt.
+7. **Zurückgestellt: #29, #30, #32, #33.** Das sind generische Dateiwerkzeuge (Speicherbelegung, Duplikate, App-Liste, leere Ordner/Lockdateien). Sie kosten in jeder Session Kontext (schon 89 Tools), stossen an das 60-s-Limit der Bridge und brauchen keine Apple-Freigabe. Besser als Skripte im Skill `mac-bereinigung` (Repo Kalender-und-Tasks). Erst wieder aufnehmen, wenn ein Skript nicht reicht.
 
 ## Offene Lücken
 
@@ -63,6 +64,8 @@ Nummern bleiben fortlaufend; icloud-mcp verweist auf sie. Erledigte Lücken #1�
 | 31 | `files.trash` nimmt nur einen Pfad und gibt keine Zuordnung zurück; `files.move` kann Batch (50), aber kein Papierkorb-Ziel mit erhaltener Ordnerstruktur und Kollisionsschutz (gleiche Dateinamen überschreiben sich im Papierkorb). Rückgängig machen war beim Aufräumen nur per Handarbeit möglich. | `files.trash` mit `paths` (Batch bis 200) und `keepStructure: true` (Unterordner `Aufraeumen-<Datum>/…` im Papierkorb, nie überschreiben); Rückgabe `mapping: [{from, to}]` und `skipped` mit Grund; optional `verifyKeep` (Pfad, der inhaltsgleich bleiben muss: Hash-Vergleich vor dem Verschieben, nützlich für Duplikate). Kein endgültiges Löschen. | – · offen (Als Nächstes Punkt 3). Kein icloud-mcp-Gegenstück. |
 | 32 | Es gibt keine Liste installierter Apps mit Grösse und letzter Nutzung (`kMDItemLastUsedDate`); per Bash lieferte `mdls` für alle Apps `(null)`. | `files.list_apps`: `/Applications` und `~/Applications` mit Grösse, Version, `lastUsed` (leer = `unknown`, nie als «ungenutzt» deuten), sortierbar nach Grösse. Nur lesen. | – · zurückgestellt (Skript im Skill `mac-bereinigung` statt Tool). Kein icloud-mcp-Gegenstück. |
 | 33 | Leere Ordner und Office-Lockdateien (`~$*.xlsx`, `.~lock.*`) lassen sich nicht gezielt finden. Pauschales Löschen leerer Ordner wäre falsch: ROLI, fxpansion und `.numbers`-Pakete brauchen leere Ordner (09.12.2026). | `files.find_junk`: `kind: emptyDirs \| lockFiles`, mit Ausnahmeliste für App-Pakete (`.numbers`, `.pages`, `.key`, `.bundle`, `.app`, `.photoslibrary`) und `Application Support`; Lockdateien nur, wenn die zugehörige App nicht läuft. Nur lesen, Aufräumen über #31. | – · zurückgestellt (Skript im Skill `mac-bereinigung` statt Tool). Kein icloud-mcp-Gegenstück. |
+| 34 | `calendar_list_events` filtert nur einen Kalender (`calendarId`). Für einen Tagesüberblick brauchte es 9 Einzelabfragen (Sessionstart Kalender-Koordination, 11.12.2026). | Parameter `calendarIds: string[]` (bis 10), `calendarId` bleibt kompatibel; dasselbe für `calendar_search`. Linux-Pfad mitziehen. Gegenstück icloud-mcp #15 (`search_events` kennt nur `calendar`, einen Pfad oder alle; `find_free_slots` kann schon kommagetrennte `calendars`). | 3 · offen |
+| 35 | Instanzen einer Serie haben in der Ausgabe von `calendar_list_events` dieselbe ID, nur `start` unterscheidet sie; `calendar_update_event`/`_delete_event` brauchen aber `occurrenceStart` (gefunden 11.12.2026). | Pro Instanz ein Feld `occurrenceStart` in der Ausgabe (auch in `detail: "compact"`), genau der Wert, den update/delete erwarten. Der Linux-Pfad liefert es schon (`recurrenceId` von icloud-mcp → `occurrenceStart`, `src/icloud/calendar.ts`); fehlt nur in der Swift-Bridge (macOS). icloud-mcp: nichts zu tun, `search_events` gibt `recurrenceId` pro Instanz aus. | 3 · offen |
 
 ### Offene Reste erledigter Lücken
 
@@ -76,7 +79,7 @@ Nummern bleiben fortlaufend; icloud-mcp verweist auf sie. Erledigte Lücken #1�
 |---|---|---|
 | 1 Setup | Fork, Build + Tests am Mac, lokaler Build in Claude Code und Claude Desktop | ✅ 27.11.2026 |
 | 2 Mail | 2a #1, #2 · 2b #3, #4, #7 · 2c #14–#17 | ✅ 28.11.2026, alles live geprüft (2a mit echter Verschiebung 28.11.). Rest: #2, #16 (oben) |
-| 3 Kalender & Reminders | #5, #6, #11, #12; offen #28 | ✅ 20.11.2026, live 27.11.2026 |
+| 3 Kalender & Reminders | #5, #6, #11, #12; offen #28, #34, #35 | ✅ 20.11.2026, live 27.11.2026 |
 | 4 Abschluss | Tests, README, #9, Version | ✅ 28.11.2026 (`v0.6.5-fork.1`); offen #27 |
 | 5 Linux | icloud-mcp als Backend | Schritte 1–6 ✅ 20.11.2026, Kontakte-Ausbau ✅ 28.11.; **offen: Live-Test gegen iCloud** |
 | 6 Messenger | iMessage lesend, Matrix | iMessage ✅ 27.11.2026 (live, mit Kontaktnamen); Matrix wartet auf Entscheid |
