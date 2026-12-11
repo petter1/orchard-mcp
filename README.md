@@ -77,8 +77,16 @@ MCP client configuration.
 
 ### Permission dialogs
 
-Answer the macOS permission dialogs for `apple-bridge` right away. A dialog that is not
-answered (for example one that slid into Notification Center) keeps the permission
+Answer the macOS permission dialogs right away. They name **Orchard** (`AppleBridge.app`,
+bundle ID `io.l22.apple-bridge`): Calendar, Reminders, and Contacts access, and under
+Automation the control of Mail, Notes, Contacts, Numbers, Pages, and Keynote. Every
+AppleScript runs inside `AppleBridge.app`, so the Automation grant belongs to Orchard and
+not to `node`, `claude`, or your terminal, and other programs started by the same MCP
+client do not inherit it. If you used an older version, System Settings > Privacy &
+Security > Automation may still list `node` or `claude` with Mail or Notes enabled: switch
+those off when nothing else needs them.
+
+A dialog that is not answered (for example one that slid into Notification Center) keeps the permission
 undecided: Calendar, Reminders, and Contacts tools then fail after about 8 seconds with
 "permission dialog is waiting", and `system_doctor` reports `status: "pending"`. Every
 rebuild re-signs `AppleBridge.app`. The npm package ships it signed ad hoc, and macOS

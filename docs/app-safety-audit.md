@@ -10,6 +10,7 @@ orchard-mcp must protect the user's Mac first. A tool call is allowed to return 
 - If an app lane is already busy past its queue budget, orchard-mcp refuses the new call before it touches the host app.
 - Broad scopes are rejected before AppleScript/JXA, EventKit, Contacts, Spotlight, OCR, or file subprocesses start.
 - `src/bridge.ts` enforces both timeout and output-size budgets when running `apple-bridge`.
+- Every profile whose commands run AppleScript/JXA (`mail.*`, `notes`, `numbers`, `pages`, `keynote`, `contacts.write` with its Contacts app fallback, `system.doctor`) sets `preferApp`, so `osascript` runs inside `AppleBridge.app`. macOS ties an Automation grant to the responsible process; launched through LaunchServices, that is the app ("Orchard", `io.l22.apple-bridge`), not the `node` or `claude` process that started the MCP server. Other programs under the same client therefore do not inherit the grant (#27). If `open -W` returns early ("Unable to block on applications (kevent)"), `callBridgeViaApp` keeps waiting for the app's output while the app runs, and reports a clear error when the app exits without output.
 
 ## Current Risk Inventory
 
