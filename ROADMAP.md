@@ -46,7 +46,7 @@ Reihenfolge für die nächste Session. Immer den obersten Punkt nehmen, der nich
 1. **Phase 5 live auf Linux gegen echtes iCloud** testen (Lesen zuerst, dann Schreiben mit Wegwerf-Kalender/-Ordner, Kontakte-Gruppen und `normalize_phones`). Vorher keine weiteren Linux-Funktionen bauen: der ganze Linux-Pfad ist bisher nur gegen ein Fake-Backend getestet. Hängt an Phase 7 Schritte 1–3.
 2. **#31 `files.trash` als Batch mit Zuordnung** (`mapping`, `keepStructure`, Kollisionsschutz). Gehört in Orchard, weil der Papierkorb über `NSFileManager.trashItem` läuft und Rückgängigmachen sonst Handarbeit ist.
 3. **#28 `calendar_create_calendar`.** Nicht mehr dringend: Den Kalender für Calancatal hat der Besitzer am 06.12. von Hand angelegt. Gegenstück icloud-mcp #14.
-4. **#34 mehrere Kalender pro Abfrage, #35 `occurrenceStart` in der Ausgabe** (beide Phase 3, klein; #35 zuerst, weil es Fehlgriffe bei Serien verhindert). Danach **#36** Posteingänge aller Konten in einem Aufruf und grössere Batches für `mail_move`, dann **#39** (gemeldeter `since`-Bug prüfen), **#37**, **#40**, **#38**, **#41** (alle klein, Filter für den Sessionstart).
+4. **#34 mehrere Kalender pro Abfrage, #35 `occurrenceStart` in der Ausgabe** (beide Phase 3, klein; #35 zuerst, weil es Fehlgriffe bei Serien verhindert). Danach **#36** Posteingänge aller Konten in einem Aufruf und grössere Batches für `mail_move`, dann **#39** (gemeldeter `since`-Bug prüfen), **#37**, **#40**, **#38**, **#41** (alle klein, Filter für den Sessionstart). Danach **#42** WhatsApp nur lesen (grösser, zuerst die Vorabklärungen in Phase 6).
 5. **Phase 7** (Linux-Dauerbetrieb) Schritt für Schritt, soweit nicht schon durch Punkt 1 erledigt.
 6. **Zurückgestellt: #29, #30, #32, #33.** Das sind generische Dateiwerkzeuge (Speicherbelegung, Duplikate, App-Liste, leere Ordner/Lockdateien). Sie kosten in jeder Session Kontext (schon 89 Tools), stossen an das 60-s-Limit der Bridge und brauchen keine Apple-Freigabe. Besser als Skripte im Skill `mac-bereinigung` (Repo Kalender-und-Tasks). Erst wieder aufnehmen, wenn ein Skript nicht reicht.
 
@@ -71,6 +71,7 @@ Nummern bleiben fortlaufend; icloud-mcp verweist auf sie. Erledigte Lücken #1�
 | 39 | **Bug gemeldet, nicht bestätigt:** `messages_read_chat` mit `since` lieferte laut Meldung ältere Nachrichten (Chat ohne Neues: Nachrichten ab 01.12.; anderer Chat: Nachricht vom 28.11. vor späteren) (Sessionstart Kalender-Koordination, 11.12.2026). Code geprüft 11.12.: `since` wird als SQL-Bedingung auf das Datum in Nanosekunden gesetzt und korrekt durchgereicht; mögliche Ursachen: `ORDER BY m.date` mischt alte Sekunden- und neue Nanosekundenwerte (Sortierung, nicht Filter), oder `since` ohne Offset wird anders als lokal gedeutet. | Live mit synthetischer `chat.db` und an der echten DB nachstellen (nur lesen); Sortierung auf denselben Nanosekunden-Ausdruck umstellen; Test für `since` mit Datum ohne Offset. Kein icloud-mcp-Gegenstück. | 6 · zu prüfen |
 | 40 | `notes_list_notes` hat keinen Filter «geändert seit» (Sessionstart Kalender-Koordination, 11.12.2026). | Parameter `modifiedSince` (ISO), Filter `modification date` im AppleScript, neueste zuerst. Kein icloud-mcp-Gegenstück (keine Notizen). | 2 · offen |
 | 41 | `messages_read_chat` zeigt Link-Vorschauen nur als `pluginPayloadAttachment` ohne URL/Titel; PDF- und Bildanhänge sind nicht lesbar (Sessionstart Kalender-Koordination, 11.12.2026). | Link-Vorschau: URL und Titel aus dem Payload (`payload_data`, LPLinkMetadata) bzw. aus dem Text ausgeben. Anhänge lesen bleibt bewusst aus (Entscheid 27.11.: nur Name + Typ, nie Pfade); falls gewünscht, eigenes Tool mit Entscheid des Besitzers. Kein icloud-mcp-Gegenstück. | 6 · offen |
+| 42 | WhatsApp-Chats sind nicht lesbar; beim Sessionstart gibt der Besitzer Screenshots mit (Auftrag 16.12.2026). Phase 6 sah dafür bisher nur Matrix mit mautrix-Bridges vor, was an der Klärung zur Synapse hängt. | `whatsapp_*` wie `messages_*`: Chats auflisten, Chat lesen (mit `since`), suchen, direkt aus der lokalen SQLite-Datenbank der WhatsApp-Mac-App. Kein Senden, kein Gelesen-Markieren, keine eigene Verbindung zu WhatsApp (kein inoffizieller Client wie bei whatsmeow-Servern, darum kaum Sperrrisiko). Vorabklärungen im Abschnitt «Phase 6». Gegenstück icloud-mcp: nicht machbar (kein iCloud-Dienst, auf Linux keine Mac-App). | 6 · offen |
 
 ### Offene Reste erledigter Lücken
 
@@ -87,7 +88,7 @@ Nummern bleiben fortlaufend; icloud-mcp verweist auf sie. Erledigte Lücken #1�
 | 3 Kalender & Reminders | #5, #6, #11, #12; offen #28, #34, #35 | ✅ 20.11.2026, live 27.11.2026 |
 | 4 Abschluss | Tests, README, #9, Version | ✅ 28.11.2026 (`v0.6.5-fork.1`); #27 ✅ 11.12.2026 |
 | 5 Linux | icloud-mcp als Backend | Schritte 1–6 ✅ 20.11.2026, Kontakte-Ausbau ✅ 28.11.; **offen: Live-Test gegen iCloud** |
-| 6 Messenger | iMessage lesend, Matrix | iMessage ✅ 27.11.2026 (live, mit Kontaktnamen); Matrix wartet auf Entscheid |
+| 6 Messenger | iMessage lesend, WhatsApp lesend, Matrix | iMessage ✅ 27.11.2026 (live, mit Kontaktnamen); offen #38, #39, #41, #42 (WhatsApp); Matrix wartet auf Entscheid |
 | 7 Linux-Dauerbetrieb | Linux-Rechner mit Remote Control | offen |
 
 ## Eigene TCC-Identität für AppleEvents (#27)
@@ -196,5 +197,13 @@ Zuordnung, geprüft gegen `src/icloud/` am 11.12.2026:
 ## Phase 6: Messenger (offener Teil)
 
 Ziel: Nachrichten lesen und Antworten als Entwurf vorbereiten. iMessage ist erledigt (Orchard-Eigenbau, `messages_*`, Historie). Offen ist **Matrix als Drehscheibe** für WhatsApp, Signal, Telegram, Instagram und Messenger über mautrix-Bridges. Empfehlung aus der Recherche: `mcp-matrix-ro` (Apache-2.0, Lesen im Code erzwungen). Voraussetzung: Der Besitzer klärt, ob die Bridges auf der Synapse laufen dürfen. Bis dahin nichts auf dem Server einrichten.
+
+**WhatsApp nur lesen (#42)** hängt nicht an Matrix. Vor dem Bau zu klären (am 16.12.2026 noch nichts davon geprüft):
+
+- Pfad und Schema der Datenbank, vermutlich `~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite`, und welche Zugriffsrechte `AppleBridge.app` dafür braucht.
+- Chats mit der Funktion «Eingeschränkter Chat» laufen nur auf dem Hauptgerät und fehlen am Mac wohl ganz. Im Tool-Text erwähnen.
+- Sprachnachrichten zuerst nur als Anhang mit Dauer anzeigen.
+- Das Schema kann sich mit App-Updates ändern: Pflichtspalten prüfen und klar abbrechen statt falsche Daten liefern (wie bei `messages_*`).
+- Ideenquellen, Code nicht geprüft, nichts davon installieren: `rubickthemagus/whatsapp-mcp`, `uhgall/whatsapp-mcp` (lesen laut Meldung beide die lokale Datenbank). Vor jeder Übernahme die Lizenz prüfen.
 
 Regeln: nur lesen und Entwürfe, Senden macht der Besitzer selbst; Chats Dritter nie ins Repo (auch nicht in Tests, Fixtures oder Logs); die App-Safety-Grenzen aus `src/safety.ts` gelten auch hier.
