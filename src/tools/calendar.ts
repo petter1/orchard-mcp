@@ -70,6 +70,14 @@ type EventFields = {
   url?: string;
 };
 
+/**
+ * Bridge args for calendar.search. `--` ends option parsing, so a query that
+ * starts with "-" stays the positional query (#43).
+ */
+export function calendarSearchArgs(query: string, start: string, end: string): string[] {
+  return ["search", "--start", start, "--end", end, "--", query];
+}
+
 export function eventFieldArgs(fields: EventFields): string[] {
   const args: string[] = [];
   const pairs: Array<[string, string | undefined]> = [
@@ -211,14 +219,10 @@ export function registerCalendarTools(server: McpServer): void {
         MAX_CALENDAR_RANGE_DAYS,
         "calendar.search"
       );
-      const data = await safeBridgeData([
-        "search",
-        query,
-        "--start",
-        start,
-        "--end",
-        end,
-      ], OPERATION_PROFILES.calendarRead);
+      const data = await safeBridgeData(
+        calendarSearchArgs(query, start, end),
+        OPERATION_PROFILES.calendarRead
+      );
       return {
         content: [{ type: "text", text: formatEvents(data, detail) }],
       };
